@@ -62,7 +62,7 @@ struct LogHabit: AppIntent {
 
 struct StartFocus: LiveActivityIntent {
     static let title: LocalizedStringResource = "Start Binary Focus"
-    static let description = IntentDescription("Resumes a paused session, or starts the current Work interval.")
+    static let description = IntentDescription("Resumes a paused timer, or starts a Work round.")
 
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -131,7 +131,7 @@ struct BinaryFocusFilter: SetFocusFilterIntent {
     var minutes: Int
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(minutes)-minute Work block")
+        DisplayRepresentation(title: "\(minutes)-minute timer")
     }
 
     @MainActor

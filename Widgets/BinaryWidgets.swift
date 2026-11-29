@@ -89,7 +89,7 @@ struct HabitWidgetView: View {
                                 Text(habit.title)
                                     .font(.system(size: 14, weight: .bold))
                                     .lineLimit(2)
-                                Text(entry.done ? "Done" : "Tap to log")
+                                Text(entry.done ? "Done" : "Tap to check off")
                                     .font(.system(size: 11, weight: .medium))
                                     .opacity(0.75)
                             }
@@ -113,7 +113,7 @@ struct HabitWidgetView: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(2)
-                            Text(entry.done ? "Done today" : "Tap to log")
+                            Text(entry.done ? "Done" : "Tap to check off")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(Theme.secondary)
                                 .padding(.top, 3)
@@ -128,7 +128,7 @@ struct HabitWidgetView: View {
                     BinaryMark(tint: entry.tint)
                         .frame(width: 28, height: 28)
                         .opacity(0.6)
-                    Text("No instant habit today")
+                    Text("Nothing to check off today")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                 }
@@ -147,7 +147,7 @@ struct HabitWidget: Widget {
             provider: HabitProvider()
         ) { HabitWidgetView(entry: $0) }
             .configurationDisplayName("Binary Habit")
-            .description("Log one instant habit with a tap.")
+            .description("Check off one daily habit with a tap.")
             .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -244,7 +244,7 @@ struct TodayWidgetView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 if entry.items.isEmpty {
-                    Text("No instant habits today")
+                    Text("Nothing to check off today")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                 } else {
@@ -274,7 +274,7 @@ struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Today", provider: TodayProvider()) { TodayWidgetView(entry: $0) }
             .configurationDisplayName("Binary Today")
-            .description("Today's progress, with your instant habits one tap away.")
+            .description("See today’s progress and check off habits in one tap.")
             .supportedFamilies([.systemMedium])
     }
 }
@@ -385,7 +385,7 @@ struct FocusWidgetView: View {
                         .foregroundStyle(Theme.text)
                     progress(session, tint: tint)
                         .padding(.top, 8)
-                    Text(session.habitTitle ?? "\(session.work)/\(session.rest) orbit")
+                    Text(session.habitTitle ?? "\(session.work)m work · \(session.rest)m rest")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
@@ -426,8 +426,8 @@ struct FocusWidgetView: View {
 struct FocusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Focus", provider: FocusProvider()) { FocusWidgetView(entry: $0) }
-            .configurationDisplayName("Binary Focus")
-            .description("See the current interval and start or pause it.")
+            .configurationDisplayName("Binary Timer")
+            .description("See your countdown and start or pause it.")
             .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -446,7 +446,7 @@ struct FocusLiveActivity: Widget {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(
                             context.isStale
-                                ? "\(context.state.phase.uppercased()) COMPLETE"
+                                ? "\(context.state.phase.uppercased()) DONE"
                                 : context.state.phase.uppercased()
                         )
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -455,7 +455,7 @@ struct FocusLiveActivity: Widget {
 
                         Text(
                             context.isStale
-                                ? (hasHabitToLog ? "Open Binary to log it" : "Open Binary for the next interval")
+                                ? (hasHabitToLog ? "Open Binary to save" : "Open Binary for the next round")
                                 : title(context.attributes.habit)
                         )
                         .font(.system(size: 16, weight: .bold))
@@ -495,7 +495,7 @@ struct FocusLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) {
                     if context.isStale {
-                        Text("Complete")
+                        Text("Done")
                             .font(.system(size: 16, weight: .bold))
                     } else {
                         clock(context.state)
@@ -530,13 +530,13 @@ struct FocusLiveActivity: Widget {
                         .frame(minWidth: 44, maxWidth: 68, alignment: .trailing)
                 }
             } minimal: {
-                Image(systemName: "scope").foregroundStyle(tint)
+                Image(systemName: "timer").foregroundStyle(tint)
             }
         }
     }
 
     private func title(_ habit: String) -> String {
-        habit.isEmpty ? "Free session" : habit
+        habit.isEmpty ? "Focus timer" : habit
     }
 
     private func clock(_ state: FocusActivity.ContentState) -> some View {

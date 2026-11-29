@@ -26,13 +26,7 @@ struct HabitsView: View {
     }
 
     private var dayEyebrow: String {
-        let dateText = now.formatted(.dateTime.month(.abbreviated).day())
-        let part: String = switch calendar.component(.hour, from: now) {
-        case 5..<12: "Morning"
-        case 12..<17: "Afternoon"
-        default: "Evening"
-        }
-        return "\(dateText) · \(part)"
+        now.formatted(.dateTime.month(.abbreviated).day())
     }
 
     var body: some View {
@@ -65,7 +59,7 @@ struct HabitsView: View {
                             addHabitRow
                         }
                         if !offToday.isEmpty {
-                            Text("Off today").eyebrow()
+                            Text("Not today").eyebrow()
                                 .padding(.top, 28)
                                 .padding(.bottom, 10)
                                 .padding(.leading, 4)
@@ -73,7 +67,7 @@ struct HabitsView: View {
                                 ForEach(offToday) { habitRow($0).opacity(0.55) }
                             }
                         }
-                        Text("Hold any habit to edit")
+                        Text("Press and hold a habit to edit")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Theme.tertiary)
                             .frame(maxWidth: .infinity)
@@ -156,7 +150,7 @@ struct HabitsView: View {
                 StatusPill(
                     systemImage: "flame.fill",
                     iconColor: theme.color,
-                    text: "\(streak)d streak",
+                    text: streak == 1 ? "1 day streak" : "\(streak) day streak",
                     emphasis: true
                 )
             }
@@ -164,7 +158,7 @@ struct HabitsView: View {
                 StatusPill(
                     systemImage: left == 0 ? "checkmark" : nil,
                     iconColor: theme.color,
-                    text: left == 0 ? "All complete" : "\(left) left",
+                    text: left == 0 ? "All done" : "\(left) left",
                     emphasis: left == 0
                 )
             }
@@ -196,18 +190,18 @@ struct HabitsView: View {
             }
             .padding(.bottom, 6)
 
-            Text("Zero or one.")
-                .font(.system(size: 28, weight: .bold))
-                .tracking(-0.6)
+            Text("No habits yet")
+                .font(.system(size: 26, weight: .bold))
+                .tracking(-0.5)
                 .foregroundStyle(Theme.text)
 
-            Text("Instant habits log with one tap. Timed habits run a focus orbit and log themselves when the interval ends.")
+            Text("Add something you want to do every day, or pick specific days of the week.")
                 .font(.system(size: 15, weight: .regular))
                 .lineSpacing(3)
                 .foregroundStyle(Theme.secondary)
 
             OrbitalPrimaryButton(
-                title: "Create your first habit",
+                title: "Add a habit",
                 systemImage: "plus",
                 theme: theme
             ) {
@@ -230,7 +224,7 @@ struct HabitsView: View {
         let todayStart = calendar.startOfDay(for: now)
         let done = logged.contains(todayStart)
         let meta = scheduled
-            ? (timed ? "\(habit.minutes) min" : "Instant")
+            ? (timed ? "\(habit.minutes) min" : Habit.scheduleText(habit.weekdays))
             : Habit.scheduleText(habit.weekdays)
 
         return HStack(spacing: 12) {
@@ -323,7 +317,7 @@ struct HabitsView: View {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
                     .font(.system(size: 13, weight: .bold))
-                Text("New habit")
+                Text("Add habit")
                     .font(.system(size: 14, weight: .semibold))
             }
             .foregroundStyle(Theme.secondary)
@@ -500,7 +494,7 @@ struct HabitEditor: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    TextField("Habit name", text: $draft.title)
+                    TextField("e.g. Read, Walk, Stretch", text: $draft.title)
                         .font(.system(size: 22, weight: .bold))
                         .focused($nameFocused)
                         .submitLabel(.done)
@@ -509,18 +503,18 @@ struct HabitEditor: View {
                         .orbitalCard(cornerRadius: 18)
                         .padding(.top, 14)
 
-                    section("Mode") {
+                    section("How you do it") {
                         HStack(spacing: 10) {
-                            typeOption(timed: false, title: "Instant", detail: "One tap a day")
-                            typeOption(timed: true, title: "Timed", detail: "Runs a focus orbit")
+                            typeOption(timed: false, title: "Check off", detail: "One tap when done")
+                            typeOption(timed: true, title: "Timer", detail: "Count down & auto-log")
                         }
                     }
 
                     if draft.timed {
-                        section("Duration") { durationPicker }
+                        section("Length") { durationPicker }
                     }
 
-                    section("Schedule") {
+                    section("Days") {
                         HStack(spacing: 6) {
                             ForEach(Calendar.current.orderedWeekdays, id: \.self) { dayChip($0) }
                         }
@@ -546,7 +540,7 @@ struct HabitEditor: View {
         }
         .safeAreaInset(edge: .bottom) {
             OrbitalPrimaryButton(
-                title: draft.habit == nil ? "Save habit" : "Save changes",
+                title: draft.habit == nil ? "Add habit" : "Save",
                 theme: theme,
                 action: save
             )
@@ -564,7 +558,7 @@ struct HabitEditor: View {
             if draft.habit == nil { nameFocused = true }
         }
         .confirmationDialog(
-            "Delete this habit and its history?",
+            "Delete this habit and all its history?",
             isPresented: $confirmDelete,
             titleVisibility: .visible
         ) {
@@ -589,7 +583,7 @@ struct HabitEditor: View {
             VStack(alignment: .leading, spacing: 3) {
                 Group {
                     if timed {
-                        Image(systemName: "scope")
+                        Image(systemName: "timer")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(selected ? theme.onColor : Theme.secondary)
                             .frame(width: 32, height: 32)

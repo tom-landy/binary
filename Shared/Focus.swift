@@ -168,8 +168,12 @@ final class FocusEngine {
               let end = session.end, end > .now else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "\(session.phase.rawValue) complete"
-        content.body = session.habitTitle ?? "Open Binary for the next interval."
+        content.title = session.phase == .work ? "Work done" : "Rest done"
+        if let habitTitle = session.habitTitle {
+            content.body = "\(habitTitle) finished."
+        } else {
+            content.body = "Time for the next round."
+        }
         if defaults.string(forKey: "chime") != "Off" { content.sound = .default }
         let trigger = UNTimeIntervalNotificationTrigger(
             timeInterval: max(1, end.timeIntervalSinceNow),

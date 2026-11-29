@@ -21,11 +21,11 @@ struct BinaryApp: App {
                     Workspace(syncAvailable: syncAvailable).modelContainer(store)
                 } else if let loadError {
                     ContentUnavailableView {
-                        Label("Habits unavailable", systemImage: "externaldrive.badge.exclamationmark")
+                        Label("Couldn’t open your habits", systemImage: "externaldrive.badge.exclamationmark")
                     } description: {
                         Text(loadError)
                     } actions: {
-                        Button("Retry", action: openStore)
+                        Button("Try again", action: openStore)
                     }
                 } else {
                     ProgressView().task { openStore() }
@@ -91,6 +91,7 @@ struct Workspace: View {
     @Environment(\.horizontalSizeClass) private var size
     @Query(sort: \Habit.createdAt) private var habits: [Habit]
     @AppStorage(Theme.key, store: Theme.defaults) private var theme = Theme.violet
+    @AppStorage("hasSeenIntro") private var hasSeenIntro = false
     @AppStorage("autoTransition") private var autoTransition = false
     @AppStorage("keepAwake") private var keepAwake = false
     @AppStorage("haptics") private var haptics = "Soft"
@@ -115,7 +116,7 @@ struct Workspace: View {
                     Tab("Today", systemImage: "circle.grid.2x2.fill", value: Page.habits) {
                         habitPane
                     }
-                    Tab("Focus", systemImage: "scope", value: Page.focus) {
+                    Tab("Focus", systemImage: "timer", value: Page.focus) {
                         focusPane(showsSettings: true)
                     }
                 }
@@ -127,6 +128,11 @@ struct Workspace: View {
         .foregroundStyle(Theme.text)
         .tint(theme.color)
         .sheet(isPresented: $settings) { SettingsView(syncAvailable: syncAvailable) }
+        .fullScreenCover(isPresented: Binding(get: { !hasSeenIntro }, set: { if !$0 { hasSeenIntro = true } })) {
+            OnboardingView(theme: theme, buttonTitle: "Get started") {
+                hasSeenIntro = true
+            }
+        }
         .confirmationDialog(
             replacementTitle,
             isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
@@ -135,7 +141,7 @@ struct Workspace: View {
         ) { change in
             Button(replacementAction(change), role: .destructive) { apply(change) }
         } message: { _ in
-            Text("The current \(engine.session.phase.rawValue.lowercased()) interval will be lost.")
+            Text("Your current \(engine.session.phase.rawValue.lowercased()) timer will be lost.")
         }
         .alert("Binary", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
@@ -196,10 +202,10 @@ struct Workspace: View {
 
     private var replacementTitle: String {
         switch replacement {
-        case .reset: "Reset this session?"
-        case .skip: "Skip this interval?"
-        case .clearHabit: "Switch to a free session?"
-        default: "Replace this session?"
+        case .reset: "Reset timer?"
+        case .skip: "Skip to \(engine.session.phase == .work ? "Rest" : "Work")?"
+        case .clearHabit: "Clear this habit?"
+        default: "Switch timer?"
         }
     }
 
@@ -208,8 +214,8 @@ struct Workspace: View {
         case .habit(let habit): "Start \(habit.title)"
         case .intervals(let work, let rest): "Switch to \(work) / \(rest)"
         case .reset: "Reset"
-        case .skip: "Skip to \(engine.session.phase == .work ? "Rest" : "Work")"
-        case .clearHabit: "Switch to free session"
+        case .skip: "Skip"
+        case .clearHabit: "Clear"
         }
     }
 
@@ -309,7 +315,7 @@ struct Workspace: View {
                 try habit.setCompleted(true, date: end, in: context)
             } catch {
                 failedDeadline = end
-                failure = "Couldn’t log the completed habit. Tap the timer control to retry. \(error.localizedDescription)"
+                failure = "Couldn’t save your habit. Tap the timer to try again. \(error.localizedDescription)"
                 return
             }
         }
@@ -320,5 +326,125 @@ struct Workspace: View {
             if chime != "Off" { AudioServicesPlaySystemSound(chime == "Bright" ? 1025 : 1057) }
         }
         await refreshSurfaces()
+    }
+}
+
+// MARK: - First Run Guide
+
+struct OnboardingView: View {
+    let theme: Theme
+    let buttonTitle: String
+    let dismissAction: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Theme.background.ignoresSafeArea()
+
+            RadialGradient(
+                colors: [
+                    theme.glow.opacity(colorScheme == .dark ? 0.34 : 0.14),
+                    theme.glow.opacity(0)
+                ],
+                center: .top,
+                startRadius: 16,
+                endRadius: 340
+            )
+            .frame(height: 320)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 16)
+
+                HStack(spacing: 14) {
+                    BinaryMark(tint: theme.rgb)
+                        .frame(width: 54, height: 54)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Binary")
+                            .font(.system(size: 32, weight: .bold))
+                            .tracking(-0.8)
+                            .foregroundStyle(Theme.text)
+                        Text("Did you do it today, or not?")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+
+                Text("A simple daily habit tracker with a built-in focus timer. Pick what matters, check it off each day, and keep your streak going.")
+                    .font(.system(size: 15, weight: .regular))
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.secondary)
+                    .padding(.top, 16)
+
+                Spacer(minLength: 20)
+
+                VStack(spacing: 12) {
+                    guideRow(
+                        title: "Check off daily habits",
+                        detail: "Tap any habit to mark it done. Each row tracks your last 7 days."
+                    ) {
+                        BinaryOrb(done: true, tint: theme.rgb, size: 34)
+                    }
+
+                    guideRow(
+                        title: "Time the ones that take focus",
+                        detail: "Timed habits run a work/rest countdown and check themselves off when you finish."
+                    ) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(theme.color)
+                            .frame(width: 34, height: 34)
+                            .background(theme.soft, in: Circle())
+                    }
+
+                    guideRow(
+                        title: "Edit & customize anytime",
+                        detail: "Press and hold any habit to change it, or add Home Screen widgets for one-tap logging."
+                    ) {
+                        Image(systemName: "hand.tap")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(theme.color)
+                            .frame(width: 34, height: 34)
+                            .background(theme.soft, in: Circle())
+                    }
+                }
+
+                Spacer(minLength: 24)
+
+                OrbitalPrimaryButton(title: buttonTitle, theme: theme, action: dismissAction)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 24)
+            .frame(maxWidth: 500, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundStyle(Theme.text)
+        .tint(theme.color)
+    }
+
+    private func guideRow<Icon: View>(
+        title: String,
+        detail: String,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            icon()
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(detail)
+                    .font(.system(size: 14, weight: .regular))
+                    .lineSpacing(2)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .orbitalCard(cornerRadius: 18)
     }
 }

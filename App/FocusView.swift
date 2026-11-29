@@ -88,7 +88,7 @@ struct FocusView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "xmark")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("Free")
+                            Text("Clear")
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(Theme.secondary)
@@ -100,14 +100,14 @@ struct FocusView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Switch to free session")
+                    .accessibilityLabel("Clear linked habit")
                 } else {
                     Color.clear.frame(width: 48, height: 48)
                 }
 
                 Spacer()
 
-                Text(session.habitTitle == nil ? "Focus orbit" : "Focusing on")
+                Text(session.habitTitle == nil ? "Timer" : "Habit")
                     .eyebrow()
 
                 Spacer()
@@ -120,7 +120,7 @@ struct FocusView: View {
             }
             .frame(height: 48)
 
-            Text(session.habitTitle ?? "Free session")
+            Text(session.habitTitle ?? "Focus timer")
                 .font(.system(size: 28, weight: .bold))
                 .tracking(-0.6)
                 .foregroundStyle(Theme.text)
@@ -142,7 +142,7 @@ struct FocusView: View {
         .overlay { Capsule().strokeBorder(Theme.border, lineWidth: 1) }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.phase.rawValue) interval")
+        .accessibilityLabel("\(session.phase.rawValue) timer")
         .accessibilityHint("Double tap to switch")
         .accessibilityAction { skip() }
     }
@@ -174,7 +174,7 @@ struct FocusView: View {
         let total = Double(minutes * 60)
         let remaining = session.remaining(at: date)
         let fraction = remaining / max(total, 1)
-        let nextLabel = working ? "Next · \(session.rest)m rest" : "Next · \(session.work)m work"
+        let nextLabel = working ? "Then \(session.rest)m rest" : "Then \(session.work)m work"
 
         return ZStack {
             // Surface disc
@@ -212,7 +212,7 @@ struct FocusView: View {
                             Circle()
                                 .fill(working ? theme.color : Theme.secondary)
                                 .frame(width: 6, height: 6)
-                            Text("Ends \(end.formatted(.dateTime.hour().minute()))")
+                            Text("Done at \(end.formatted(.dateTime.hour().minute()))")
                                 .font(.system(size: 13, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.secondary)
@@ -326,7 +326,7 @@ struct FocusView: View {
 
     private var customSheet: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Custom orbit")
+            Text("Custom timer")
                 .font(.system(size: 22, weight: .bold))
                 .tracking(-0.4)
                 .padding(.top, 28)
@@ -351,7 +351,7 @@ struct FocusView: View {
 
             Spacer()
 
-            OrbitalPrimaryButton(title: "Use \(work) / \(rest)", theme: theme) {
+            OrbitalPrimaryButton(title: "Set \(work) / \(rest)", theme: theme) {
                 configure(work, rest)
                 custom = false
             }
@@ -432,12 +432,13 @@ struct SettingsView: View {
     @AppStorage("haptics") private var haptics = "Soft"
     @State private var iconError: String?
     @State private var notificationDenied = false
+    @State private var showGuide = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Appearance") {
-                    Picker("Theme mode", selection: $appearance) {
+                Section("Look") {
+                    Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 56))], spacing: 16) {
@@ -478,20 +479,20 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.vertical, 8)
-                    Toggle("Match Home Screen icon", isOn: $matchIcon)
+                    Toggle("Match app icon", isOn: $matchIcon)
                 }
                 .listRowBackground(Theme.surface)
 
-                Section("Focus") {
-                    Toggle("Auto-start next interval", isOn: $autoTransition)
+                Section("Timer") {
+                    Toggle("Start next round automatically", isOn: $autoTransition)
                     Toggle("Keep screen awake", isOn: $keepAwake)
-                    Toggle("Notify when an interval ends", isOn: $reminders)
+                    Toggle("Notify when timer ends", isOn: $reminders)
                     if notificationDenied {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Notifications are turned off for Binary in iOS Settings.")
+                            Text("Notifications are off for Binary in iOS Settings.")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.secondary)
-                            Button("Open iOS Settings") {
+                            Button("Open Settings") {
                                 if let url = URL(string: UIApplication.openSettingsURLString) {
                                     openURL(url)
                                 }
@@ -500,7 +501,7 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 2)
                     }
-                    Picker("Chime", selection: $chime) {
+                    Picker("Sound", selection: $chime) {
                         ForEach(["Off", "Soft", "Bright"], id: \.self) { Text($0) }
                     }
                     Picker("Haptics", selection: $haptics) {
@@ -509,12 +510,20 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
-                Section("Sync") {
+                Section("iCloud") {
                     Label(
-                        syncAvailable ? "Syncing with iCloud" : "Stored on this device. iCloud sync is unavailable.",
+                        syncAvailable ? "Synced with iCloud" : "Saved on this device only (iCloud unavailable)",
                         systemImage: syncAvailable ? "icloud" : "icloud.slash"
                     )
                     .foregroundStyle(syncAvailable ? Theme.text : Theme.secondary)
+                }
+                .listRowBackground(Theme.surface)
+
+                Section("Help") {
+                    Button { showGuide = true } label: {
+                        Label("How Binary works", systemImage: "questionmark.circle")
+                            .foregroundStyle(Theme.text)
+                    }
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -525,6 +534,11 @@ struct SettingsView: View {
             .toolbar { Button("Done") { dismiss() }.fontWeight(.semibold) }
             .toolbarBackground(Theme.background, for: .navigationBar)
             .tint(theme.color)
+            .sheet(isPresented: $showGuide) {
+                OnboardingView(theme: theme, buttonTitle: "Got it") {
+                    showGuide = false
+                }
+            }
             .task {
                 notificationDenied = await Self.notificationsDenied()
             }
@@ -549,7 +563,7 @@ struct SettingsView: View {
             .onChange(of: chime) { FocusEngine.shared.refreshReminder() }
             .onChange(of: matchIcon) { updateIcon() }
             .alert(
-                "Couldn’t update app icon",
+                "Couldn’t change app icon",
                 isPresented: Binding(get: { iconError != nil }, set: { if !$0 { iconError = nil } })
             ) {
                 Button("OK") { iconError = nil }

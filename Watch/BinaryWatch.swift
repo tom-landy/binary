@@ -56,9 +56,9 @@ struct WatchHabits: View {
                 VStack(spacing: 8) {
                     BinaryMark(tint: Theme.violet.rgb)
                         .frame(width: 34, height: 34)
-                    Text("No habits today")
+                    Text("Nothing today")
                         .font(.headline)
-                    Text("Add habits on iPhone to sync here.")
+                    Text("Habits you add on iPhone show up here.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -85,7 +85,7 @@ struct WatchHabits: View {
                                     .foregroundStyle(done ? Theme.secondary : Theme.text)
                                     .lineLimit(2)
                                 if habit.minutes > 0 {
-                                    Text("\(habit.minutes)m focus")
+                                    Text("\(habit.minutes) min")
                                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                                         .foregroundStyle(Theme.secondary)
                                 }
