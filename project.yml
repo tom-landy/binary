@@ -43,6 +43,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Config/Widgets.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         INFOPLIST_FILE: Config/Widgets-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Binary
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
   BinaryWatch:
     type: application
