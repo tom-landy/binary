@@ -545,9 +545,11 @@ struct SettingsView: View {
             .toolbarBackground(Theme.background, for: .navigationBar)
             .tint(theme.color)
             .sheet(isPresented: $showGuide) {
-                OnboardingView(theme: theme, buttonTitle: "Got it") {
-                    showGuide = false
-                }
+                OnboardingView(
+                    theme: theme,
+                    primaryTitle: "Got it",
+                    primaryAction: { showGuide = false }
+                )
             }
             .task {
                 notificationDenied = await Self.notificationsDenied()

@@ -99,6 +99,8 @@ struct Workspace: View {
     @State private var page = Page.habits
     @State private var engine = FocusEngine.shared
     @State private var settings = false
+    @State private var openNewHabitAfterIntro = false
+    @State private var newHabitTrigger = 0
     @State private var replacement: Replacement?
     @State private var failure: String?
     @State private var failedDeadline: Date?
@@ -128,9 +130,35 @@ struct Workspace: View {
         .foregroundStyle(Theme.text)
         .tint(theme.color)
         .sheet(isPresented: $settings) { SettingsView(syncAvailable: syncAvailable) }
-        .fullScreenCover(isPresented: Binding(get: { !hasSeenIntro }, set: { if !$0 { hasSeenIntro = true } })) {
-            OnboardingView(theme: theme, buttonTitle: "Get started") {
-                hasSeenIntro = true
+        .fullScreenCover(
+            isPresented: Binding(get: { !hasSeenIntro }, set: { if !$0 { hasSeenIntro = true } }),
+            onDismiss: {
+                if openNewHabitAfterIntro {
+                    openNewHabitAfterIntro = false
+                    newHabitTrigger += 1
+                }
+            }
+        ) {
+            if habits.isEmpty {
+                OnboardingView(
+                    theme: theme,
+                    primaryTitle: "Add your first habit",
+                    secondaryTitle: "Skip for now",
+                    primaryAction: {
+                        page = .habits
+                        openNewHabitAfterIntro = true
+                        hasSeenIntro = true
+                    },
+                    secondaryAction: {
+                        hasSeenIntro = true
+                    }
+                )
+            } else {
+                OnboardingView(
+                    theme: theme,
+                    primaryTitle: "Get started",
+                    primaryAction: { hasSeenIntro = true }
+                )
             }
         }
         .confirmationDialog(
@@ -178,6 +206,7 @@ struct Workspace: View {
         HabitsView(
             habits: habits,
             theme: theme,
+            newHabitTrigger: newHabitTrigger,
             toggle: toggleHabit,
             focus: activateHabit,
             openSettings: { settings = true }
@@ -333,8 +362,10 @@ struct Workspace: View {
 
 struct OnboardingView: View {
     let theme: Theme
-    let buttonTitle: String
-    let dismissAction: () -> Void
+    let primaryTitle: String
+    var secondaryTitle: String? = nil
+    let primaryAction: () -> Void
+    var secondaryAction: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -366,31 +397,31 @@ struct OnboardingView: View {
                             .font(.system(size: 32, weight: .bold))
                             .tracking(-0.8)
                             .foregroundStyle(Theme.text)
-                        Text("Did you do it today, or not?")
+                        Text("Every day is a 1 or a 0.")
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Theme.secondary)
                     }
                 }
 
-                Text("A simple daily habit tracker with a built-in focus timer. Pick what matters, check it off each day, and keep your streak going.")
+                Text("A daily habit tracker with a built-in focus timer.")
                     .font(.system(size: 15, weight: .regular))
                     .lineSpacing(3)
                     .foregroundStyle(Theme.secondary)
-                    .padding(.top, 16)
+                    .padding(.top, 14)
 
                 Spacer(minLength: 20)
 
                 VStack(spacing: 12) {
                     guideRow(
-                        title: "Check off daily habits",
-                        detail: "Tap any habit to mark it done. Each row tracks your last 7 days."
+                        title: "Tap when it’s done",
+                        detail: "Did it today? Tap the habit. Your last seven days sit right underneath."
                     ) {
                         BinaryOrb(done: true, tint: theme.rgb, size: 34)
                     }
 
                     guideRow(
-                        title: "Time the ones that take focus",
-                        detail: "Timed habits run a work/rest countdown and check themselves off when you finish."
+                        title: "Time the hard ones",
+                        detail: "Give a habit a timer and it checks itself off when time’s up."
                     ) {
                         Image(systemName: "timer")
                             .font(.system(size: 16, weight: .bold))
@@ -400,8 +431,8 @@ struct OnboardingView: View {
                     }
 
                     guideRow(
-                        title: "Edit & customize anytime",
-                        detail: "Press and hold any habit to change it, or add Home Screen widgets for one-tap logging."
+                        title: "Hold to edit",
+                        detail: "Press and hold any habit to change it, or add a widget to check off from your Home Screen."
                     ) {
                         Image(systemName: "hand.tap")
                             .font(.system(size: 16, weight: .bold))
@@ -413,7 +444,15 @@ struct OnboardingView: View {
 
                 Spacer(minLength: 24)
 
-                OrbitalPrimaryButton(title: buttonTitle, theme: theme, action: dismissAction)
+                VStack(spacing: 12) {
+                    OrbitalPrimaryButton(title: primaryTitle, theme: theme, action: primaryAction)
+                    if let secondaryTitle, let secondaryAction {
+                        Button(secondaryTitle, action: secondaryAction)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                            .frame(height: 36)
+                    }
+                }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 24)

@@ -7,6 +7,7 @@ import WidgetKit
 struct HabitsView: View {
     let habits: [Habit]
     let theme: Theme
+    var newHabitTrigger: Int = 0
     let toggle: (Habit) -> Void
     let focus: (Habit) -> Void
     let openSettings: () -> Void
@@ -96,6 +97,9 @@ struct HabitsView: View {
                 now = .now
                 try? await Task.sleep(for: .seconds(30))
             }
+        }
+        .onChange(of: newHabitTrigger) {
+            editor = HabitEditor.Draft()
         }
         .sheet(item: $editor) { HabitEditor(draft: $0) }
     }
