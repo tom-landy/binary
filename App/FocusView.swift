@@ -437,10 +437,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Look") {
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(Appearance.allCases) { Text($0.title).tag($0) }
-                    }
+                Section("Appearance") {
+                    AppearancePicker(selection: $appearance, theme: theme)
+                        .padding(.vertical, 6)
+                }
+                .listRowBackground(Theme.surface)
+
+                Section("Accent") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 56))], spacing: 16) {
                         ForEach(Theme.allCases) { color in
                             Button { theme = color } label: {
@@ -603,5 +606,112 @@ struct SettingsView: View {
             do { try await app.setAlternateIconName(desired) }
             catch { iconError = error.localizedDescription }
         }
+    }
+}
+
+private struct AppearancePicker: View {
+    @Binding var selection: Appearance
+    let theme: Theme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(Appearance.allCases) { option in
+                let selected = selection == option
+                Button { selection = option } label: {
+                    VStack(spacing: 10) {
+                        preview(for: option)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 106)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(
+                                        selected ? theme.color : Theme.border,
+                                        lineWidth: selected ? 2.5 : 1
+                                    )
+                            }
+
+                        HStack(spacing: 5) {
+                            Image(systemName: icon(for: option))
+                                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                            Text(option.title)
+                                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                        }
+                        .foregroundStyle(selected ? Theme.text : Theme.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+    private func icon(for option: Appearance) -> String {
+        switch option {
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max"
+        case .dark: "moon"
+        }
+    }
+
+    @ViewBuilder
+    private func preview(for option: Appearance) -> some View {
+        switch option {
+        case .system:
+            HStack(spacing: 0) {
+                AppearancePreviewPane(dark: false, theme: theme, split: true)
+                AppearancePreviewPane(dark: true, theme: theme, split: true)
+            }
+        case .light:
+            AppearancePreviewPane(dark: false, theme: theme, split: false)
+        case .dark:
+            AppearancePreviewPane(dark: true, theme: theme, split: false)
+        }
+    }
+}
+
+private struct AppearancePreviewPane: View {
+    let dark: Bool
+    let theme: Theme
+    let split: Bool
+
+    var body: some View {
+        let bg = dark ? Theme.color(0x0D0E13) : Theme.color(0xF6F7FA)
+        let header = dark ? Theme.color(0xE0E3EE) : Theme.color(0x2C2F3E)
+        let primaryBar = dark ? Color.white.opacity(0.45) : Color.black.opacity(0.42)
+        let secondaryBar = dark ? Color.white.opacity(0.22) : Color.black.opacity(0.20)
+
+        VStack(alignment: .leading, spacing: 8) {
+            Capsule()
+                .fill(header)
+                .frame(width: split ? 24 : 30, height: 5)
+                .padding(.bottom, 2)
+
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: split ? 4 : 7) {
+                    Circle()
+                        .fill(theme.gradient)
+                        .frame(width: 12, height: 12)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Capsule()
+                            .fill(primaryBar)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 3)
+                        Capsule()
+                            .fill(secondaryBar)
+                            .frame(width: split ? 14 : 26, height: 3)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, split ? 7 : 10)
+        .padding(.top, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(bg)
     }
 }
