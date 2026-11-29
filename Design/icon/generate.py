@@ -1,9 +1,10 @@
 """Generate the Binary app icons as SVG.
 
-The mark is one bold orbit with a moon in its gap and a planet off-centre. It descends from the
-original Binary artwork (mark-source.png) and is drawn in the same style as the other Warhound
-app icons: heavy round-capped strokes, one gradient per shape, a dark background with a soft
-glow of the accent colour.
+The mark is a binary star: two stars sharing one circular orbit, on opposite sides. The orbit
+is drawn faintly; the stars are solid. Each star copies the satellite on the orange Warhound
+icon: centred on the orbit line, with a radius of 0.64 x the orbit's stroke, at 45 degrees
+(the second star mirrors it at 225 degrees). The rest follows the Warhound house style: heavy
+round strokes, a light-to-deep gradient, and a dark background with a soft glow of the accent.
 
     python3 Design/icon/generate.py /tmp/icons      # writes SVGs
     node Design/icon/render.js /tmp/icons           # renders each SVG to a 1024px PNG
@@ -16,17 +17,16 @@ import sys
 
 S = 1024
 
-# Geometry in design units; everything is scaled to FILL afterwards.
-ORBIT = dict(rx=330, ry=265, tilt=-40, gap=(328, 32), stroke=96)   # gap centred on the upper-right end
-MOON = dict(t=0, r=58)                    # sits in the gap, on the orbit path
-PLANET = dict(t=180, inset=0.42, r=82)    # inside the orbit, toward the lower-left end
-
-FILL = 0.74          # share of the canvas width or height the mark spans
-WATCH_MARGIN = 0.43  # Watch icons are cropped to a circle; keep the mark within this radius (share of S)
+STROKE = 0.101 * S        # orbit stroke, matching the other Warhound icons (about 10% of the icon)
+STAR_RADIUS = 0.639       # star radius as a share of STROKE (measured from the orange icon's satellite)
+STAR_ANGLES = (45, 225)   # degrees, counter-clockwise from the right; the second mirrors the first
+ORBIT_OPACITY = 0.38      # the orbit is faint so the two stars carry the mark
+FILL = 0.74               # share of the canvas the mark spans
+WATCH_MARGIN = 0.43       # Watch icons are cropped to a circle; keep the mark within this radius (share of S)
 
 EDGE = '#14151B'
 MID = '#1C1C26'
-VIOLET = dict(light='#FF9BC8', deep='#7448EE', glow='#3A2A66')   # the chosen palette
+VIOLET = dict(light='#C4A6FF', deep='#7448EE', star='#9E6BFA', glow='#3A2A66')
 
 ACCENTS = {'Orange': 0xFA7A2E, 'Ember': 0xEB4742, 'Gold': 0xF5BD38, 'Lime': 0x8FD93D, 'Mint': 0x3DD69E,
            'Teal': 0x2EB8D1, 'Blue': 0x3D85FA, 'Pink': 0xF25794, 'Silver': 0xC7CCD6}
@@ -45,90 +45,47 @@ def _mix(a, b, t):
 
 
 def accent_palette(value):
-    """Same recipe as violet: a warm, lighter top fading to a deeper accent, and a glow of the accent."""
+    """Same recipe as violet: a lighter top fading to a deeper accent, solid stars in the accent itself."""
     base = _rgb(value)
-    light = _mix(_mix(base, _rgb(0xFF9BC8), 0.3), (255, 255, 255), 0.25)
-    deep = _mix(base, (0, 0, 0), 0.12)
-    glow = _mix(_rgb(0x1C1C26), base, 0.22)
-    return dict(light=_hex(light), deep=_hex(deep), glow=_hex(glow))
+    return dict(light=_hex(_mix(base, (255, 255, 255), 0.4)),
+                deep=_hex(_mix(base, (0, 0, 0), 0.12)),
+                star=_hex(base),
+                glow=_hex(_mix(_rgb(0x1C1C26), base, 0.22)))
 
 
-def _point(rx, ry, tilt, t):
-    th, t = math.radians(tilt), math.radians(t)
-    x, y = rx * math.cos(t), ry * math.sin(t)
-    return x * math.cos(th) - y * math.sin(th), x * math.sin(th) + y * math.cos(th)
-
-
-def shapes():
-    """Orbit arc, moon and planet in design units, centred on their bounding box."""
-    rx, ry, tilt = ORBIT['rx'], ORBIT['ry'], ORBIT['tilt']
-    start, end = ORBIT['gap'][1], ORBIT['gap'][0]
-    if end < start:
-        end += 360
-    arc = [_point(rx, ry, tilt, start + (end - start) * k / 240) for k in range(241)]
-    moon = _point(rx, ry, tilt, MOON['t'])
-    planet = _point(rx * PLANET['inset'], ry * PLANET['inset'], tilt, PLANET['t'])
-    items = [('arc', arc, ORBIT['stroke']), ('dot', moon, MOON['r']), ('dot', planet, PLANET['r'])]
-    xs, ys = [], []
-    for kind, geo, size in items:
-        if kind == 'arc':
-            for x, y in geo:
-                xs += [x - size / 2, x + size / 2]; ys += [y - size / 2, y + size / 2]
-        else:
-            xs += [geo[0] - size, geo[0] + size]; ys += [geo[1] - size, geo[1] + size]
-    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
-    span = max(max(xs) - min(xs), max(ys) - min(ys))
-    centred = []
-    for kind, geo, size in items:
-        if kind == 'arc':
-            centred.append((kind, [(x - cx, y - cy) for x, y in geo], size))
-        else:
-            centred.append((kind, (geo[0] - cx, geo[1] - cy), size))
-    return centred, span
-
-
-def _reach(items):
-    """Furthest distance of any painted pixel from the centre, in design units."""
-    far = 0
-    for kind, geo, size in items:
-        if kind == 'arc':
-            far = max(far, max(math.hypot(x, y) for x, y in geo) + size / 2)
-        else:
-            far = max(far, math.hypot(*geo) + size)
-    return far
-
-
-def scale_for(fill=None, circle=None):
-    items, span = shapes()
+def geometry(fill=FILL, circle=None):
+    """Orbit centreline radius and star radius in pixels, sized so the mark spans `fill` of the canvas
+    or, for the Watch, so its furthest point sits `circle` of the canvas from the centre."""
+    star = STAR_RADIUS * STROKE
     if circle is not None:
-        return items, circle * S / _reach(items)
-    return items, fill * S / span
+        # Measured radially, a star reaches further from the centre than the ring does.
+        orbit = circle * S - max(STROKE / 2, star)
+    else:
+        # The stars sit at 45 degrees, so the ring alone sets the width and height of the mark.
+        orbit = fill * S / 2 - STROKE / 2
+    return orbit, star
 
 
 def svg(palette, background=True, tinted=False, fill=FILL, circle=None):
-    items, k = scale_for(fill, circle)
-    light, deep = palette['light'], palette['deep']
+    orbit, star = geometry(fill, circle)
+    c = S / 2
+    light, deep, star_colour = palette['light'], palette['deep'], palette['star']
     if tinted:  # iOS tints greyscale artwork
-        light, deep = '#FFFFFF', '#B8B8B8'
-    body = []
-    for kind, geo, size in items:
-        if kind == 'arc':
-            d = 'M' + ' L'.join(f'{x * k + S / 2:.1f},{y * k + S / 2:.1f}' for x, y in geo)
-            body.append(f'<path d="{d}" fill="none" stroke="url(#mark)" stroke-width="{size * k:.1f}" '
-                        f'stroke-linecap="round" stroke-linejoin="round"/>')
-        else:
-            body.append(f'<circle cx="{geo[0] * k + S / 2:.1f}" cy="{geo[1] * k + S / 2:.1f}" '
-                        f'r="{size * k:.1f}" fill="url(#mark)"/>')
-    # One vertical gradient per shape, light at the top, as in the family's icons.
-    defs = (f'<linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">'
+        light, deep, star_colour = '#FFFFFF', '#B8B8B8', '#FFFFFF'
+    stars = ''.join(
+        f'<circle cx="{c + orbit * math.cos(math.radians(a)):.1f}" cy="{c - orbit * math.sin(math.radians(a)):.1f}" '
+        f'r="{star:.1f}" fill="{star_colour}"/>' for a in STAR_ANGLES)
+    defs = (f'<linearGradient id="orbit" gradientUnits="userSpaceOnUse" x1="0" y1="{c - orbit}" x2="0" y2="{c + orbit}">'
             f'<stop offset="0" stop-color="{light}"/><stop offset="1" stop-color="{deep}"/></linearGradient>')
     back = ''
     if background:
         defs += (f'<radialGradient id="bg" cx="50%" cy="48%" r="70%"><stop offset="0" stop-color="{palette["glow"]}"/>'
                  f'<stop offset=".55" stop-color="{MID}"/><stop offset="1" stop-color="{EDGE}"/></radialGradient>')
         back = f'<rect width="{S}" height="{S}" fill="url(#bg)"/>'
+    ring = (f'<circle cx="{c}" cy="{c}" r="{orbit:.1f}" fill="none" stroke="url(#orbit)" '
+            f'stroke-width="{STROKE:.1f}" stroke-opacity="{ORBIT_OPACITY}"/>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {S} {S}" width="{S}" height="{S}">'
-            f'<defs>{defs}</defs>{back}{"".join(body)}</svg>')
+            f'<defs>{defs}</defs>{back}{ring}{stars}</svg>')
 
 
 def main(out):
@@ -144,11 +101,11 @@ def main(out):
     for name, text in files.items():
         with open(os.path.join(out, name), 'w') as f:
             f.write(text)
-    items, span = shapes()
+    orbit, star = geometry()
     print(f'wrote {len(files)} SVGs to {out}')
-    print(f'phone: mark spans {FILL:.0%} of the canvas, stroke {ORBIT["stroke"] * FILL / span:.1%}')
-    watch_k = WATCH_MARGIN * S / _reach(items)
-    print(f'watch: mark spans {span * watch_k / S:.0%}, furthest point {WATCH_MARGIN:.0%} of S from centre')
+    print(f'phone: mark spans {FILL:.0%}, orbit stroke {STROKE / S:.1%}, star diameter {2 * star / S:.1%}')
+    w_orbit, _ = geometry(circle=WATCH_MARGIN)
+    print(f'watch: mark spans {2 * (w_orbit + STROKE / 2) / S:.0%}, furthest point {WATCH_MARGIN:.0%} of the icon from centre')
 
 
 if __name__ == '__main__':

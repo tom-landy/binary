@@ -10,7 +10,7 @@ Shapes, colours, gradient direction, background and glow stay as they are.
 | Mark span (widest of width or height, including stroke caps and dots) | 74% of the canvas | 758 px |
 | Margin on each side | 13% | 133 px |
 | Stroke width of arcs and lines | 10% | 103 px |
-| Small dot (moon, knob) diameter | about 12% | about 125 px |
+| Small dot (moon, knob, star) diameter | about 13% (radius 0.64 × stroke) | about 132 px |
 | Large dot (planet, centre dot) diameter | about 17% | about 176 px |
 | Mark centre | the canvas centre, within ±1.5% | within 15 px |
 
@@ -35,10 +35,16 @@ strokes, to about 14% on some icons, which makes the icon far heavier than Binar
 
 ## Check your result
 
-Run the measuring script on each 1024 PNG you produce:
+Run the measuring script on each 1024 PNG you produce (the master file, not a screenshot):
 
 ```bash
 python3 measure_icon.py path/to/icon-1024.png
+```
+
+For the Watch icon, check the circular crop instead of the span:
+
+```bash
+python3 measure_icon.py --watch path/to/watch-1024.png
 ```
 
 Every line must read OK. A result like this is correct:
@@ -49,8 +55,9 @@ stroke      10.5%  target 10% ±1%  OK
 off-centre  x -0.0%, y -0.0%   target within ±1.5%   OK
 ```
 
-The script needs Python 3 with Pillow and NumPy. It treats bright, saturated pixels as the mark, so it
-will not read the tinted greyscale variant correctly. Check that one by eye against the default.
+The script needs Python 3 with Pillow and NumPy. It finds the mark by how far it stands out from the
+dark background, so it handles faint shapes and grey accents. It cannot read the transparent dark and
+tinted variants; check those by eye against the default.
 
 ## Per-app notes
 
@@ -59,5 +66,6 @@ already about 10%. Scale the geometry by about 1.45× (arc radius and needle len
 103 px. Keep the knob at its current size relative to the stroke rather than scaling it 1.45×.
 
 **Orange app (ring with a moon in the gap and a centre dot).** The mark currently spans about 57% with a
-stroke of about 9%. Scale the geometry by about 1.3× and set the stroke to 103 px. This icon has the same
-structure as Binary: moon about 125 px across, centre dot about 176 px.
+stroke of about 9%. Scale the geometry by about 1.3× and set the stroke to 103 px. Keep the moon's
+proportions: centred on the ring line, radius 0.64 × the stroke (about 132 px across), in a 44° gap. Binary's
+two stars copy exactly these proportions, so keeping them keeps the family consistent.
