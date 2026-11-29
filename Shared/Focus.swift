@@ -15,13 +15,14 @@ struct FocusActivity: ActivityAttributes {
         var seconds: Int
         /// Length of the whole interval in seconds, for progress bars.
         var total: Int = 0
+        /// Active theme RGB, stored in ContentState so theme changes update live.
+        var tint: UInt32 = Theme.violet.rgb
     }
 
     var habit: String
-    var tint: UInt32 = 0x9E6BFA
 }
 
-struct FocusSession: Codable, Equatable {
+struct FocusSession: Codable, Equatable, Sendable {
     var phase = FocusPhase.work
     var work = 25
     var rest = 5
@@ -37,9 +38,31 @@ struct FocusSession: Codable, Equatable {
     /// Interval length in seconds for the current phase.
     var total: Int { (phase == .work ? work : rest) * 60 }
 
-    var activityState: FocusActivity.ContentState {
-        FocusActivity.ContentState(phase: phase.rawValue, end: end,
-                                   seconds: Int(ceil(remaining())), total: total)
+    /// True once an interval is running or paused partway through.
+    var inProgress: Bool {
+        end != nil || seconds < Double(total)
+    }
+
+    func activityState(tint: UInt32 = Theme.current.rgb) -> FocusActivity.ContentState {
+        FocusActivity.ContentState(
+            phase: phase.rawValue,
+            end: end,
+            seconds: Int(ceil(remaining())),
+            total: total,
+            tint: tint
+        )
+    }
+
+    /// Formats remaining seconds as MM:SS under an hour, or H:MM:SS for 60+ minutes.
+    static func clockString(_ seconds: Double) -> String {
+        let rounded = max(0, Int(ceil(seconds)))
+        let hours = rounded / 3600
+        let minutes = (rounded % 3600) / 60
+        let secs = rounded % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
     }
 
     mutating func advance(at date: Date, autoStart: Bool) {
@@ -67,8 +90,13 @@ final class FocusEngine {
     }
 
     func configure(work: Int, rest: Int, habit: Habit? = nil) {
-        session = FocusSession(work: work, rest: rest, seconds: Double(work * 60),
-                               habitID: habit?.id, habitTitle: habit?.title)
+        session = FocusSession(
+            work: work,
+            rest: rest,
+            seconds: Double(work * 60),
+            habitID: habit?.id,
+            habitTitle: habit?.title
+        )
         persist()
     }
 
@@ -84,13 +112,44 @@ final class FocusEngine {
             session.seconds = session.remaining()
             session.end = nil
         } else {
-            session.end = Date.now.addingTimeInterval(session.seconds)
+            let duration = session.seconds > 0 ? session.seconds : Double(session.total)
+            session.seconds = duration
+            session.end = Date.now.addingTimeInterval(duration)
         }
         persist()
     }
 
     func advance(at date: Date = .now, autoStart: Bool = false) {
         session.advance(at: date, autoStart: autoStart)
+        persist()
+    }
+
+    /// Keeps the active or loaded session in sync when a habit is edited.
+    func syncHabit(_ habit: Habit) {
+        guard session.habitID == habit.id else { return }
+        if habit.minutes == 0 {
+            clearHabit(id: habit.id)
+            return
+        }
+        session.habitTitle = habit.title
+        if !session.inProgress {
+            session.phase = .work
+            session.work = habit.minutes
+            session.seconds = Double(habit.minutes * 60)
+        }
+        persist()
+    }
+
+    /// Detaches a deleted or cleared habit from the focus session.
+    func clearHabit(id: UUID? = nil) {
+        if let id, session.habitID != id { return }
+        guard session.habitID != nil else { return }
+        session.habitID = nil
+        session.habitTitle = nil
+        if !session.inProgress {
+            session.phase = .work
+            session.seconds = Double(session.work * 60)
+        }
         persist()
     }
 
@@ -112,20 +171,41 @@ final class FocusEngine {
         content.title = "\(session.phase.rawValue) complete"
         content.body = session.habitTitle ?? "Open Binary for the next interval."
         if defaults.string(forKey: "chime") != "Off" { content.sound = .default }
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, end.timeIntervalSinceNow),
-                                                         repeats: false)
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, end.timeIntervalSinceNow),
+            repeats: false
+        )
         center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
     }
 
-    func publishActivity() async {
-        let content = ActivityContent(state: session.activityState, staleDate: session.end)
+    /// Updates matching Live Activities, ends mismatched ones, and optionally starts one when running.
+    func syncActivity(allowStart: Bool) async {
+        let targetHabit = session.habitTitle ?? ""
+        let content = ActivityContent(state: session.activityState(), staleDate: session.end)
+        var hasMatching = false
+
         for activity in Activity<FocusActivity>.activities {
-            if activity.attributes.habit == (session.habitTitle ?? "") {
+            if activity.attributes.habit == targetHabit {
+                hasMatching = true
                 await activity.update(content)
             } else {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
+
+        if allowStart, !hasMatching, session.end != nil {
+            try? startActivity()
+        }
+    }
+
+    func startActivity() throws {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let content = ActivityContent(state: session.activityState(), staleDate: session.end)
+        _ = try Activity<FocusActivity>.request(
+            attributes: FocusActivity(habit: session.habitTitle ?? ""),
+            content: content,
+            pushType: nil
+        )
     }
 
     func endActivity() async {

@@ -10,7 +10,10 @@ struct FocusView: View {
     let play: () -> Void
     let reset: () -> Void
     let skip: () -> Void
+    let clearHabit: () -> Void
     let configure: (Int, Int) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
     @State private var custom = false
     @State private var work = 25
     @State private var rest = 5
@@ -19,62 +22,119 @@ struct FocusView: View {
 
     var body: some View {
         let session = engine.session
-        ScrollView {
-            VStack(spacing: 0) {
-                HStack {
-                    Color.clear.frame(width: 44, height: 44)
-                    Spacer()
-                    Text(session.habitTitle == nil ? "Focus" : "Focusing on")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.secondary)
-                    Spacer()
-                    if showsSettings {
-                        CircleIconButton(systemImage: "gearshape", label: "Settings", action: openSettings)
-                    } else {
-                        Color.clear.frame(width: 44, height: 44)
+        let running = session.end != nil
+        let working = session.phase == .work
+
+        ZStack(alignment: .top) {
+            Theme.background.ignoresSafeArea()
+
+            // Ambient radial glow behind the dial; intensifies during active Work.
+            RadialGradient(
+                colors: [
+                    theme.glow.opacity(
+                        colorScheme == .dark
+                            ? (running && working ? 0.38 : 0.22)
+                            : (running && working ? 0.16 : 0.08)
+                    ),
+                    theme.glow.opacity(0)
+                ],
+                center: UnitPoint(x: 0.5, y: 0.34),
+                startRadius: 20,
+                endRadius: 260
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .animation(.easeInOut(duration: 0.45), value: running)
+            .animation(.easeInOut(duration: 0.45), value: working)
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    header(session)
+
+                    phaseControl(session)
+                        .padding(.top, 18)
+
+                    TimelineView(.animation(minimumInterval: 0.25, paused: session.end == nil)) { tick in
+                        dial(session, at: tick.date)
                     }
+                    .padding(.top, 26)
+
+                    controls(session)
+                        .padding(.top, 30)
+
+                    intervals(session)
+                        .padding(.top, 28)
                 }
-                Text(session.habitTitle ?? "Free session")
-                    .font(.system(size: 30, weight: .black))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.top, 2)
-
-                phaseControl(session)
-                    .padding(.top, 16)
-
-                TimelineView(.periodic(from: .now, by: 0.25)) { tick in
-                    dial(session, at: tick.date)
-                }
-                .padding(.top, 28)
-
-                controls(session)
-                    .padding(.top, 32)
-
-                intervals(session)
-                    .padding(.top, 30)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 36)
+                .frame(maxWidth: 500)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
-        .background(Theme.background)
         .sheet(isPresented: $custom) { customSheet }
+    }
+
+    // MARK: Header
+
+    private func header(_ session: FocusSession) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                if session.habitID != nil {
+                    Button(action: clearHabit) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("Free")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                        .background(Theme.surface, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Theme.border, lineWidth: 1) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Switch to free session")
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
+
+                Spacer()
+
+                Text(session.habitTitle == nil ? "Focus orbit" : "Focusing on")
+                    .eyebrow()
+
+                Spacer()
+
+                if showsSettings {
+                    OrbitalIconButton(systemImage: "gearshape", label: "Settings", action: openSettings)
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
+            }
+            .frame(height: 44)
+
+            Text(session.habitTitle ?? "Free session")
+                .font(.system(size: 28, weight: .bold))
+                .tracking(-0.6)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
     }
 
     // MARK: Phase
 
-    /// Work / Rest segmented control. Tapping the other side skips to it.
+    /// Work / Rest segmented control. Tapping the inactive side requests a protected skip.
     private func phaseControl(_ session: FocusSession) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             phaseSegment("Work", active: session.phase == .work)
             phaseSegment("Rest", active: session.phase == .rest)
         }
         .padding(4)
-        .background(Theme.track, in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.surfaceElevated, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.border, lineWidth: 1) }
         .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(session.phase.rawValue) interval")
@@ -85,89 +145,125 @@ struct FocusView: View {
     private func phaseSegment(_ title: String, active: Bool) -> some View {
         Button { if !active { skip() } } label: {
             Text(title)
-                .font(.system(size: 14, weight: active ? .heavy : .bold))
+                .font(.system(size: 13, weight: active ? .bold : .semibold))
                 .foregroundStyle(active ? Theme.text : Theme.secondary)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 22)
                 .frame(height: 32)
                 .background {
                     if active {
-                        RoundedRectangle(cornerRadius: 11).fill(Theme.surface).paperShadow()
+                        Capsule()
+                            .fill(Theme.surface)
+                            .overlay { Capsule().strokeBorder(Theme.border, lineWidth: 1) }
                     }
                 }
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: Dial
+    // MARK: Chronograph Dial
 
     private func dial(_ session: FocusSession, at date: Date) -> some View {
         let working = session.phase == .work
         let minutes = working ? session.work : session.rest
         let total = Double(minutes * 60)
         let remaining = session.remaining(at: date)
-        let next = working ? "then \(session.rest) rest" : "then \(session.work) work"
+        let fraction = remaining / max(total, 1)
+        let nextLabel = working ? "Next · \(session.rest)m rest" : "Next · \(session.work)m work"
+
         return ZStack {
-            Circle().fill(Theme.surface).paperShadow()
-            ProgressRing(value: remaining / max(total, 1),
-                         color: working ? theme.color : theme.color.opacity(0.45),
-                         lineWidth: 12) {
-                VStack(spacing: 4) {
-                    Text(clock(remaining))
-                        .font(.system(size: 66, weight: .black))
+            // Surface disc
+            Circle()
+                .fill(Theme.surface)
+                .overlay { Circle().strokeBorder(Theme.border, lineWidth: 1) }
+                .shadow(color: Theme.shadow, radius: 18, y: 8)
+
+            // 60-tick precision chronograph bezel
+            ChronographTicks(progress: fraction, tint: theme.rgb, dimmed: !working)
+                .padding(14)
+
+            // Luminous orbital arc with live moon node
+            OrbitalProgressRing(
+                value: fraction,
+                tint: theme.rgb,
+                lineWidth: 9,
+                dimmed: !working,
+                showNode: true
+            ) {
+                VStack(spacing: 6) {
+                    Text("\(session.phase.rawValue) · \(minutes)m")
+                        .eyebrow(working ? theme.color : Theme.secondary)
+
+                    Text(FocusSession.clockString(remaining))
+                        .font(.system(size: 56, weight: .bold))
                         .monospacedDigit()
-                        .tracking(-1)
+                        .tracking(-1.5)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(0.55)
                         .foregroundStyle(Theme.text)
-                    Text("of \(minutes) min · \(next)")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Theme.secondary)
+
+                    if let end = session.end, end > date {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(working ? theme.color : Theme.secondary)
+                                .frame(width: 6, height: 6)
+                            Text("Ends \(end.formatted(.dateTime.hour().minute()))")
+                                .font(.system(size: 13, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.secondary)
+                        }
+                    } else {
+                        Text(nextLabel)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.secondary)
+                    }
                 }
-                .padding(30)
+                .padding(36)
             }
+            .padding(28)
         }
-        .frame(maxWidth: 290)
+        .frame(maxWidth: 296)
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.phase.rawValue), \(clock(remaining)) remaining of \(minutes) minutes")
-    }
-
-    private func clock(_ seconds: Double) -> String {
-        let rounded = Int(ceil(seconds))
-        return String(format: "%02d:%02d", rounded / 60, rounded % 60)
+        .accessibilityLabel(
+            "\(session.phase.rawValue), \(FocusSession.clockString(remaining)) remaining of \(minutes) minutes"
+        )
     }
 
     // MARK: Controls
 
     private func controls(_ session: FocusSession) -> some View {
         let running = session.end != nil
-        let full = Double(session.total)
-        let label = running ? "Pause" : (session.seconds < full ? "Resume" : "Start")
-        return HStack(spacing: 22) {
-            roundButton("Reset", systemImage: "arrow.counterclockwise", action: reset)
+        let label = running ? "Pause" : (session.inProgress ? "Resume" : "Start")
+
+        return HStack(spacing: 24) {
+            secondaryControl("Reset", systemImage: "arrow.counterclockwise", action: reset)
+
             Button(action: play) {
                 Image(systemName: running ? "pause.fill" : "play.fill")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Theme.onInk)
-                    .frame(width: 84, height: 84)
-                    .background(Theme.ink, in: Circle())
-                    .shadow(color: Theme.shadow, radius: 14, y: 8)
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(theme.onColor)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 82, height: 82)
+                    .background(theme.gradient, in: Circle())
+                    .shadow(color: theme.glow.opacity(running ? 0.45 : 0.30), radius: 18, y: 8)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
-            roundButton("Skip interval", systemImage: "forward.end.fill", action: skip)
+
+            secondaryControl("Skip interval", systemImage: "forward.end.fill", action: skip)
         }
     }
 
-    private func roundButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func secondaryControl(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.text)
-                .frame(width: 58, height: 58)
+                .frame(width: 54, height: 54)
                 .background(Theme.surface, in: Circle())
-                .paperShadow()
+                .overlay { Circle().strokeBorder(Theme.border, lineWidth: 1) }
+                .shadow(color: Theme.shadow, radius: 10, y: 4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -178,19 +274,25 @@ struct FocusView: View {
     private func intervals(_ session: FocusSession) -> some View {
         let free = session.habitID == nil
         let isPreset = Self.presets.contains { $0 == (session.work, session.rest) }
-        return HStack(spacing: 8) {
-            ForEach(Self.presets.indices, id: \.self) { index in
-                let preset = Self.presets[index]
-                intervalChip("\(preset.0) / \(preset.1)",
-                             selected: free && session.work == preset.0 && session.rest == preset.1) {
-                    configure(preset.0, preset.1)
+
+        return VStack(spacing: 10) {
+            Text("Presets").eyebrow()
+            HStack(spacing: 8) {
+                ForEach(Self.presets.indices, id: \.self) { index in
+                    let preset = Self.presets[index]
+                    intervalChip(
+                        "\(preset.0)/\(preset.1)",
+                        selected: free && session.work == preset.0 && session.rest == preset.1
+                    ) {
+                        configure(preset.0, preset.1)
+                    }
+                    .accessibilityLabel("\(preset.0) minutes work, \(preset.1) minutes rest")
                 }
-                .accessibilityLabel("\(preset.0) minutes work, \(preset.1) minutes rest")
-            }
-            intervalChip("Custom", selected: free && !isPreset) {
-                work = session.work
-                rest = session.rest
-                custom = true
+                intervalChip("Custom", selected: free && !isPreset) {
+                    work = session.work
+                    rest = session.rest
+                    custom = true
+                }
             }
         }
     }
@@ -198,11 +300,19 @@ struct FocusView: View {
     private func intervalChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(selected ? Theme.onInk : Theme.secondary)
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .foregroundStyle(selected ? theme.onColor : Theme.secondary)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(selected ? Theme.ink : Theme.surface, in: Capsule())
-                .paperShadow()
+                .background {
+                    if selected {
+                        Capsule().fill(theme.gradient)
+                    } else {
+                        Capsule().fill(Theme.surface)
+                    }
+                }
+                .overlay {
+                    Capsule().strokeBorder(selected ? .clear : Theme.border, lineWidth: 1)
+                }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -210,31 +320,93 @@ struct FocusView: View {
 
     private var customSheet: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Custom intervals")
-                .font(.system(size: 22, weight: .black))
+            Text("Custom orbit")
+                .font(.system(size: 22, weight: .bold))
+                .tracking(-0.4)
                 .padding(.top, 28)
-            Text("Work").label().padding(.top, 22)
+
+            Text("Work").eyebrow().padding(.top, 22)
             Stepper("\(work) min", value: $work, in: 1...180)
-                .font(.system(size: 17, weight: .bold))
+                .font(.system(size: 16, weight: .semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .orbitalCard(cornerRadius: 14)
                 .padding(.top, 8)
-            Text("Rest").label().padding(.top, 18)
+
+            Text("Rest").eyebrow().padding(.top, 18)
             Stepper("\(rest) min", value: $rest, in: 1...60)
-                .font(.system(size: 17, weight: .bold))
+                .font(.system(size: 16, weight: .semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .orbitalCard(cornerRadius: 14)
                 .padding(.top, 8)
+
             Spacer()
-            PrimaryButton(title: "Use \(work) / \(rest)") {
+
+            OrbitalPrimaryButton(title: "Use \(work) / \(rest)", theme: theme) {
                 configure(work, rest)
                 custom = false
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 10)
         }
         .padding(.horizontal, 20)
         .foregroundStyle(Theme.text)
-        .fontDesign(.rounded)
         .tint(theme.color)
-        .presentationDetents([.height(340)])
+        .presentationDetents([.height(360)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.background)
+    }
+}
+
+/// 60-tick radial chronograph ring framing the focus dial.
+private struct ChronographTicks: View {
+    let progress: Double
+    let tint: UInt32
+    let dimmed: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let outerRadius = min(size.width, size.height) / 2
+            let totalTicks = 60
+            let litTicks = Int(round(max(0, min(1, progress)) * Double(totalTicks)))
+
+            for i in 0..<totalTicks {
+                let isMajor = i % 5 == 0
+                let angle = (Double(i) / Double(totalTicks)) * 2 * .pi - .pi / 2
+                let tickLength: CGFloat = isMajor ? 7 : 3.5
+                let innerRadius = outerRadius - tickLength
+
+                let p1 = CGPoint(
+                    x: center.x + CGFloat(cos(angle)) * innerRadius,
+                    y: center.y + CGFloat(sin(angle)) * innerRadius
+                )
+                let p2 = CGPoint(
+                    x: center.x + CGFloat(cos(angle)) * outerRadius,
+                    y: center.y + CGFloat(sin(angle)) * outerRadius
+                )
+
+                var path = Path()
+                path.move(to: p1)
+                path.addLine(to: p2)
+
+                let isLit = i < litTicks
+                let strokeColor: Color = if isLit {
+                    Theme.accent(tint).opacity(dimmed ? 0.35 : (isMajor ? 0.85 : 0.45))
+                } else {
+                    Theme.tertiary.opacity(isMajor ? 0.45 : 0.22)
+                }
+
+                context.stroke(
+                    path,
+                    with: .color(strokeColor),
+                    style: StrokeStyle(lineWidth: isMajor ? 1.6 : 1, lineCap: .round)
+                )
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -243,6 +415,7 @@ struct FocusView: View {
 struct SettingsView: View {
     let syncAvailable: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @AppStorage(Theme.key, store: Theme.defaults) private var theme = Theme.violet
     @AppStorage("appearance") private var appearance = Appearance.system
     @AppStorage("matchIcon") private var matchIcon = false
@@ -252,28 +425,43 @@ struct SettingsView: View {
     @AppStorage("focusReminders", store: UserDefaults(suiteName: HabitStore.groupID)) private var reminders = false
     @AppStorage("haptics") private var haptics = "Soft"
     @State private var iconError: String?
+    @State private var notificationDenied = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Look") {
-                    Picker("Appearance", selection: $appearance) {
+                Section("Appearance") {
+                    Picker("Theme mode", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 56))], spacing: 16) {
                         ForEach(Theme.allCases) { color in
                             Button { theme = color } label: {
                                 VStack(spacing: 6) {
-                                    Circle()
-                                        .fill(color.color)
-                                        .frame(width: 34, height: 34)
-                                        .overlay {
-                                            if theme == color {
-                                                Text("1").font(.system(size: 15, weight: .heavy))
-                                                    .foregroundStyle(color.onColor)
-                                            }
+                                    ZStack {
+                                        Circle()
+                                            .fill(color.gradient)
+                                            .frame(width: 34, height: 34)
+                                            .shadow(
+                                                color: theme == color ? color.glow.opacity(0.45) : .clear,
+                                                radius: 8,
+                                                y: 3
+                                            )
+                                        if theme == color {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundStyle(color.onColor)
                                         }
-                                    Text(color.title).font(.caption.weight(.semibold))
+                                    }
+                                    .padding(3)
+                                    .overlay {
+                                        if theme == color {
+                                            Circle().strokeBorder(color.color, lineWidth: 1.5)
+                                        }
+                                    }
+
+                                    Text(color.title)
+                                        .font(.caption.weight(theme == color ? .bold : .medium))
                                         .foregroundStyle(theme == color ? Theme.text : Theme.secondary)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -292,6 +480,20 @@ struct SettingsView: View {
                     Toggle("Auto-start next interval", isOn: $autoTransition)
                     Toggle("Keep screen awake", isOn: $keepAwake)
                     Toggle("Notify when an interval ends", isOn: $reminders)
+                    if notificationDenied {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Notifications are turned off for Binary in iOS Settings.")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondary)
+                            Button("Open iOS Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    openURL(url)
+                                }
+                            }
+                            .font(.footnote.weight(.semibold))
+                        }
+                        .padding(.vertical, 2)
+                    }
                     Picker("Chime", selection: $chime) {
                         ForEach(["Off", "Soft", "Bright"], id: \.self) { Text($0) }
                     }
@@ -301,10 +503,12 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
-                Section("Data") {
-                    Label(syncAvailable ? "Syncing with iCloud" : "Stored on this device. iCloud sync is unavailable.",
-                          systemImage: syncAvailable ? "icloud" : "icloud.slash")
-                        .foregroundStyle(syncAvailable ? Theme.text : Theme.secondary)
+                Section("Sync") {
+                    Label(
+                        syncAvailable ? "Syncing with iCloud" : "Stored on this device. iCloud sync is unavailable.",
+                        systemImage: syncAvailable ? "icloud" : "icloud.slash"
+                    )
+                    .foregroundStyle(syncAvailable ? Theme.text : Theme.secondary)
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -312,15 +516,21 @@ struct SettingsView: View {
             .background(Theme.background)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.fontWeight(.bold) }
+            .toolbar { Button("Done") { dismiss() }.fontWeight(.semibold) }
             .toolbarBackground(Theme.background, for: .navigationBar)
-            .fontDesign(.rounded)
             .tint(theme.color)
+            .task {
+                notificationDenied = await Self.notificationsDenied()
+            }
             .onChange(of: reminders) {
                 Task {
                     if reminders {
                         let center = UNUserNotificationCenter.current()
-                        reminders = (try? await center.requestAuthorization(options: [.alert, .sound])) == true
+                        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) == true
+                        reminders = granted
+                        notificationDenied = !granted && (await Self.notificationsDenied())
+                    } else {
+                        notificationDenied = false
                     }
                     FocusEngine.shared.refreshReminder()
                 }
@@ -328,12 +538,19 @@ struct SettingsView: View {
             .onChange(of: theme) { if matchIcon { updateIcon() } }
             .onChange(of: chime) { FocusEngine.shared.refreshReminder() }
             .onChange(of: matchIcon) { updateIcon() }
-            .alert("Couldn’t update app icon",
-                   isPresented: Binding(get: { iconError != nil }, set: { if !$0 { iconError = nil } })) {
+            .alert(
+                "Couldn’t update app icon",
+                isPresented: Binding(get: { iconError != nil }, set: { if !$0 { iconError = nil } })
+            ) {
                 Button("OK") { iconError = nil }
             } message: { Text(iconError ?? "") }
         }
         .presentationBackground(Theme.background)
+    }
+
+    nonisolated private static func notificationsDenied() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .denied
     }
 
     private func updateIcon() {

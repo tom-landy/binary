@@ -20,7 +20,7 @@ struct HabitChoices: EntityQuery {
 
     @MainActor
     func suggestedEntities() async throws -> [HabitChoice] {
-        let container = try HabitStore.make(sync: false)
+        let (container, _) = try HabitStore.containerForIntent()
         let context = container.mainContext
         return try context.fetch(FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.title)]))
             .filter { $0.minutes == 0 }
@@ -43,13 +43,17 @@ struct LogHabit: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        let container = try HabitStore.make(sync: false)
+        let (container, isSynced) = try HabitStore.containerForIntent()
         let context = container.mainContext
         let id = habit.id
         let descriptor = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
         let today = Date.now
         if let record = try context.fetch(descriptor).first, record.minutes == 0, record.scheduled(today) {
-            try record.setCompleted(!toggle || !record.completed(today), date: today, in: context)
+            let nextValue = !toggle || !record.completed(today)
+            try record.setCompleted(nextValue, date: today, in: context)
+            if !isSynced {
+                HabitStore.queueWidgetSync(habitID: record.id, date: today, completed: nextValue)
+            }
         }
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
@@ -81,45 +85,42 @@ struct ToggleFocus: LiveActivityIntent {
         if let end = focus.session.end, end <= .now {
             // The interval finished while Binary wasn't running. Log it, then start the next one.
             if focus.session.phase == .work, let id = focus.session.habitID {
-                let container = try HabitStore.make(sync: false)
+                let (container, isSynced) = try HabitStore.containerForIntent()
                 let context = container.mainContext
                 let descriptor = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
-                try context.fetch(descriptor).first?.setCompleted(true, date: end, in: context)
+                if let record = try context.fetch(descriptor).first {
+                    try record.setCompleted(true, date: end, in: context)
+                    if !isSynced {
+                        HabitStore.queueWidgetSync(habitID: record.id, date: end, completed: true)
+                    }
+                }
             }
             focus.advance(autoStart: true)
-            await focus.publishActivity()
+            await focus.syncActivity(allowStart: true)
             WidgetCenter.shared.reloadAllTimelines()
             return .result()
         }
         focus.toggle()
-        if focus.session.end != nil, Activity<FocusActivity>.activities.isEmpty {
-            try? startActivity(for: focus)
-        } else {
-            await focus.publishActivity()
-        }
+        await focus.syncActivity(allowStart: true)
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
 }
 
-@MainActor
-func startActivity(for focus: FocusEngine) throws {
-    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-    let session = focus.session
-    let state = session.activityState
-    _ = try Activity<FocusActivity>.request(
-        attributes: FocusActivity(habit: session.habitTitle ?? "", tint: Theme.current.rgb),
-        content: ActivityContent(state: state, staleDate: session.end),
-        pushType: nil
-    )
-}
-
 struct BinaryShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: StartFocus(), phrases: ["Start focus in \(.applicationName)"],
-                    shortTitle: "Start Focus", systemImageName: "timer")
-        AppShortcut(intent: LogHabit(), phrases: ["Log a habit in \(.applicationName)"],
-                    shortTitle: "Log Habit", systemImageName: "checkmark.circle")
+        AppShortcut(
+            intent: StartFocus(),
+            phrases: ["Start focus in \(.applicationName)"],
+            shortTitle: "Start Focus",
+            systemImageName: "timer"
+        )
+        AppShortcut(
+            intent: LogHabit(),
+            phrases: ["Log a habit in \(.applicationName)"],
+            shortTitle: "Log Habit",
+            systemImageName: "checkmark.circle"
+        )
     }
 }
 
@@ -137,8 +138,9 @@ struct BinaryFocusFilter: SetFocusFilterIntent {
     func perform() async throws -> some IntentResult {
         let focus = FocusEngine.shared
         focus.reload()
-        if focus.session.end == nil && focus.session.habitID == nil {
+        if !focus.session.inProgress && focus.session.habitID == nil {
             focus.configure(work: minutes, rest: focus.session.rest)
+            WidgetCenter.shared.reloadAllTimelines()
         }
         return .result()
     }

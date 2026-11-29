@@ -32,18 +32,22 @@ struct BinaryApp: App {
                 }
             }
             .background(Theme.background.ignoresSafeArea())
-            .fontDesign(.rounded)
             .preferredColorScheme(appearance.scheme)
         }
     }
 
     private func openStore() {
+        loadError = nil
         do {
-            store = try HabitStore.make(sync: true)
+            let container = try HabitStore.make(sync: true)
+            HabitStore.register(container, synced: true)
+            store = container
             syncAvailable = true
         } catch {
             do {
-                store = try HabitStore.make(sync: false)
+                let container = try HabitStore.make(sync: false)
+                HabitStore.register(container, synced: false)
+                store = container
                 syncAvailable = false
             } catch {
                 loadError = error.localizedDescription
@@ -62,14 +66,23 @@ struct Workspace: View {
         case habit(Habit)
         case intervals(work: Int, rest: Int)
         case reset
+        case skip
+        case clearHabit
 
         var id: String {
             switch self {
             case .habit(let habit): "habit-\(habit.id)"
             case .intervals(let work, let rest): "intervals-\(work)-\(rest)"
             case .reset: "reset"
+            case .skip: "skip"
+            case .clearHabit: "clearHabit"
             }
         }
+    }
+
+    private struct DeadlineKey: Equatable {
+        var active: Bool
+        var end: Date?
     }
 
     let syncAvailable: Bool
@@ -94,15 +107,15 @@ struct Workspace: View {
             if size == .regular {
                 HStack(spacing: 0) {
                     habitPane.frame(maxWidth: .infinity)
-                    Rectangle().fill(Theme.line).frame(width: 0.5).ignoresSafeArea()
+                    Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea()
                     focusPane(showsSettings: false).frame(maxWidth: .infinity)
                 }
             } else {
                 TabView(selection: $page) {
-                    Tab("Today", systemImage: "square.grid.2x2.fill", value: Page.habits) {
+                    Tab("Today", systemImage: "circle.grid.2x2.fill", value: Page.habits) {
                         habitPane
                     }
-                    Tab("Focus", systemImage: "timer", value: Page.focus) {
+                    Tab("Focus", systemImage: "scope", value: Page.focus) {
                         focusPane(showsSettings: true)
                     }
                 }
@@ -114,9 +127,12 @@ struct Workspace: View {
         .foregroundStyle(Theme.text)
         .tint(theme.color)
         .sheet(isPresented: $settings) { SettingsView(syncAvailable: syncAvailable) }
-        .confirmationDialog(replacementTitle, isPresented: Binding(
-            get: { replacement != nil }, set: { if !$0 { replacement = nil } }
-        ), titleVisibility: .visible, presenting: replacement) { change in
+        .confirmationDialog(
+            replacementTitle,
+            isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
+            titleVisibility: .visible,
+            presenting: replacement
+        ) { change in
             Button(replacementAction(change), role: .destructive) { apply(change) }
         } message: { _ in
             Text("The current \(engine.session.phase.rawValue.lowercased()) interval will be lost.")
@@ -125,50 +141,64 @@ struct Workspace: View {
             Button("OK") { failure = nil }
         } message: { Text(failure ?? "") }
         .task(id: scene) {
-            guard scene == .active else {
-                UIApplication.shared.isIdleTimerDisabled = false
-                return
-            }
+            updateIdleTimer()
+            guard scene == .active else { return }
             failedDeadline = nil
-            while !Task.isCancelled {
-                engine.reload()
-                await reconcile()
-                try? await Task.sleep(for: .milliseconds(400))
+            if syncAvailable {
+                HabitStore.drainWidgetSync(into: context)
             }
+            engine.reload()
+            await reconcile()
+        }
+        .task(id: DeadlineKey(active: scene == .active, end: engine.session.end)) {
+            guard scene == .active, let end = engine.session.end else { return }
+            let remaining = end.timeIntervalSinceNow
+            if remaining > 0 {
+                try? await Task.sleep(for: .seconds(remaining + 0.05))
+            }
+            guard !Task.isCancelled else { return }
+            engine.reload()
+            await reconcile()
         }
         .onChange(of: keepAwake, initial: true) { updateIdleTimer() }
         .onChange(of: engine.session.end) { updateIdleTimer() }
-        .onChange(of: theme) { WidgetCenter.shared.reloadAllTimelines() }
+        .onChange(of: theme) {
+            WidgetCenter.shared.reloadAllTimelines()
+            Task { await engine.syncActivity(allowStart: false) }
+        }
     }
 
     private var habitPane: some View {
-        HabitsView(habits: habits, theme: theme, toggle: toggleHabit, focus: activateHabit,
-                   openSettings: { settings = true })
+        HabitsView(
+            habits: habits,
+            theme: theme,
+            toggle: toggleHabit,
+            focus: activateHabit,
+            openSettings: { settings = true }
+        )
     }
 
     private func focusPane(showsSettings: Bool) -> some View {
-        FocusView(engine: engine, theme: theme, showsSettings: showsSettings,
-                  openSettings: { settings = true }, play: play,
-                  reset: { request(.reset) },
-                  skip: {
-                      engine.advance()
-                      Task { await refreshSurfaces() }
-                  },
-                  configure: { work, rest in request(.intervals(work: work, rest: rest)) })
+        FocusView(
+            engine: engine,
+            theme: theme,
+            showsSettings: showsSettings,
+            openSettings: { settings = true },
+            play: play,
+            reset: { request(.reset) },
+            skip: { request(.skip) },
+            clearHabit: { request(.clearHabit) },
+            configure: { work, rest in request(.intervals(work: work, rest: rest)) }
+        )
     }
 
     // MARK: Session changes
 
-    /// A session counts as in progress once it is running or has been paused part way.
-    private var sessionInProgress: Bool {
-        let session = engine.session
-        let full = Double((session.phase == .work ? session.work : session.rest) * 60)
-        return session.end != nil || session.seconds < full
-    }
-
     private var replacementTitle: String {
         switch replacement {
         case .reset: "Reset this session?"
+        case .skip: "Skip this interval?"
+        case .clearHabit: "Switch to a free session?"
         default: "Replace this session?"
         }
     }
@@ -178,32 +208,57 @@ struct Workspace: View {
         case .habit(let habit): "Start \(habit.title)"
         case .intervals(let work, let rest): "Switch to \(work) / \(rest)"
         case .reset: "Reset"
+        case .skip: "Skip to \(engine.session.phase == .work ? "Rest" : "Work")"
+        case .clearHabit: "Switch to free session"
         }
     }
 
     private func request(_ change: Replacement) {
-        if sessionInProgress { replacement = change } else { apply(change) }
+        if engine.session.inProgress { replacement = change } else { apply(change) }
     }
 
     private func apply(_ change: Replacement) {
         switch change {
         case .habit(let habit):
             engine.configure(work: habit.minutes, rest: engine.session.rest, habit: habit)
+            finishSessionSwitch(endLiveActivity: true)
         case .intervals(let work, let rest):
             engine.configure(work: work, rest: rest)
+            finishSessionSwitch(endLiveActivity: true)
         case .reset:
             engine.reset()
+            finishSessionSwitch(endLiveActivity: true)
+        case .skip:
+            engine.advance()
+            finishSessionSwitch(endLiveActivity: false)
+        case .clearHabit:
+            engine.configure(work: engine.session.work, rest: engine.session.rest, habit: nil)
+            finishSessionSwitch(endLiveActivity: true)
         }
         replacement = nil
+    }
+
+    private func finishSessionSwitch(endLiveActivity: Bool) {
         Task {
-            await engine.endActivity()
+            if endLiveActivity {
+                await engine.endActivity()
+            } else {
+                await engine.syncActivity(allowStart: false)
+            }
             WidgetCenter.shared.reloadAllTimelines()
         }
     }
 
     private func activateHabit(_ habit: Habit) {
         page = .focus
-        guard engine.session.habitID != habit.id else { return }
+        if engine.session.habitID == habit.id {
+            if !engine.session.inProgress &&
+                (engine.session.work != habit.minutes || engine.session.habitTitle != habit.title) {
+                engine.syncHabit(habit)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            return
+        }
         request(.habit(habit))
     }
 
@@ -242,11 +297,7 @@ struct Workspace: View {
     }
 
     private func refreshSurfaces() async {
-        if Activity<FocusActivity>.activities.isEmpty, engine.session.end != nil {
-            try? startActivity(for: engine)
-        } else {
-            await engine.publishActivity()
-        }
+        await engine.syncActivity(allowStart: true)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -262,9 +313,12 @@ struct Workspace: View {
                 return
             }
         }
-        engine.advance(autoStart: autoTransition)
-        feedback()
-        if chime != "Off" { AudioServicesPlaySystemSound(chime == "Bright" ? 1025 : 1057) }
+        let recentlyEnded = Date.now.timeIntervalSince(end) < 300
+        engine.advance(autoStart: autoTransition && recentlyEnded)
+        if recentlyEnded {
+            feedback()
+            if chime != "Off" { AudioServicesPlaySystemSound(chime == "Bright" ? 1025 : 1057) }
+        }
         await refreshSurfaces()
     }
 }

@@ -44,42 +44,22 @@ struct HabitProvider: AppIntentTimelineProvider {
         let now = Date.now
         let tint = Theme.current.rgb
         do {
-            let container = try HabitStore.make(sync: false)
+            let container = try HabitStore.shared(sync: false)
             let descriptor = FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.createdAt)])
             let habits = try container.mainContext.fetch(descriptor).filter {
                 $0.minutes == 0 && $0.scheduled(now)
             }
             let selected = choice.map { choice in habits.first { $0.id == choice.id } } ?? habits.first
             guard let habit = selected else { return HabitEntry(date: now, tint: tint) }
-            return HabitEntry(date: now, habit: HabitChoice(id: habit.id, title: habit.title),
-                              done: habit.completed(now), tint: tint)
+            return HabitEntry(
+                date: now,
+                habit: HabitChoice(id: habit.id, title: habit.title),
+                done: habit.completed(now),
+                tint: tint
+            )
         } catch {
             return HabitEntry(date: now, tint: tint)
         }
-    }
-}
-
-/// The 0/1 circle used across widgets: an empty ring with a 0, or a filled accent circle with a 1.
-struct WidgetToggle: View {
-    let done: Bool
-    let tint: Color
-    var onTint: Color = .white
-    var size: CGFloat = 26
-    /// Lock Screen widgets render in a single tint, so draw them with plain white.
-    var monochrome = false
-
-    var body: some View {
-        ZStack {
-            if done {
-                Circle().fill(monochrome ? Color.white : tint)
-            } else {
-                Circle().strokeBorder(monochrome ? Color.white : Theme.track, lineWidth: max(2, size / 15))
-            }
-            Text(done ? "1" : "0")
-                .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
-                .foregroundStyle(done ? (monochrome ? Color.black : onTint) : (monochrome ? Color.white : Theme.tertiary))
-        }
-        .frame(width: size, height: size)
     }
 }
 
@@ -88,51 +68,71 @@ struct HabitWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        let tint = Theme.accent(entry.tint)
-        let onTint = Theme.onAccent(entry.tint)
         Group {
             if let habit = entry.habit {
-                Button(intent: LogHabit(habit: habit)) {
-                    switch family {
-                    case .accessoryCircular:
-                        ZStack {
-                            AccessoryWidgetBackground()
-                            WidgetToggle(done: entry.done, tint: tint, size: 32, monochrome: true)
+                switch family {
+                case .accessoryCircular:
+                    ZStack {
+                        AccessoryWidgetBackground()
+                        Button(intent: LogHabit(habit: habit)) {
+                            BinaryOrb(done: entry.done, tint: entry.tint, size: 32, monochrome: true)
                                 .widgetAccentable()
                         }
-                    case .accessoryRectangular:
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(habit.title), \(entry.done ? "done" : "not done")")
+                    }
+                case .accessoryRectangular:
+                    Button(intent: LogHabit(habit: habit)) {
                         HStack(spacing: 10) {
-                            WidgetToggle(done: entry.done, tint: tint, size: 24, monochrome: true)
+                            BinaryOrb(done: entry.done, tint: entry.tint, size: 24, monochrome: true)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(habit.title).font(.system(size: 14, weight: .heavy, design: .rounded)).lineLimit(2)
+                                Text(habit.title)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .lineLimit(2)
                                 Text(entry.done ? "Done" : "Tap to log")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .opacity(0.7)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .opacity(0.75)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    default:
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(habit.title), \(entry.done ? "done" : "not done")")
+                default:
+                    Button(intent: LogHabit(habit: habit)) {
                         VStack(alignment: .leading, spacing: 0) {
-                            WidgetToggle(done: entry.done, tint: tint, onTint: onTint, size: 50)
+                            HStack {
+                                BinaryOrb(done: entry.done, tint: entry.tint, size: 44)
+                                Spacer()
+                                Text(entry.done ? "1" : "0")
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(entry.done ? Theme.accent(entry.tint) : Theme.tertiary)
+                            }
                             Spacer(minLength: 0)
                             Text(habit.title)
-                                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(2)
                             Text(entry.done ? "Done today" : "Tap to log")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(Theme.secondary)
                                 .padding(.top, 3)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(habit.title), \(entry.done ? "done" : "not done")")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(habit.title), \(entry.done ? "done" : "not done")")
             } else {
-                Text("No instant habit today")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    BinaryMark(tint: entry.tint)
+                        .frame(width: 28, height: 28)
+                        .opacity(0.6)
+                    Text("No instant habit today")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
         .containerBackground(Theme.surface, for: .widget)
@@ -141,8 +141,11 @@ struct HabitWidgetView: View {
 
 struct HabitWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "Habit", intent: HabitWidgetConfiguration.self,
-                               provider: HabitProvider()) { HabitWidgetView(entry: $0) }
+        AppIntentConfiguration(
+            kind: "Habit",
+            intent: HabitWidgetConfiguration.self,
+            provider: HabitProvider()
+        ) { HabitWidgetView(entry: $0) }
             .configurationDisplayName("Binary Habit")
             .description("Log one instant habit with a tap.")
             .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
@@ -168,9 +171,9 @@ struct TodayEntry: TimelineEntry, Sendable {
 struct TodayProvider: TimelineProvider {
     func placeholder(in context: Context) -> TodayEntry {
         TodayEntry(date: .now, done: 2, total: 4, items: [
+            .init(habit: HabitChoice(id: UUID(), title: "No phone in bed"), done: false),
             .init(habit: HabitChoice(id: UUID(), title: "Read"), done: true),
             .init(habit: HabitChoice(id: UUID(), title: "Stretch"), done: true),
-            .init(habit: HabitChoice(id: UUID(), title: "No phone in bed"), done: false),
         ])
     }
 
@@ -190,15 +193,26 @@ struct TodayProvider: TimelineProvider {
     private static func current() -> TodayEntry {
         let now = Date.now
         let tint = Theme.current.rgb
-        guard let container = try? HabitStore.make(sync: false),
-              let habits = try? container.mainContext.fetch(FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.createdAt)]))
+        guard let container = try? HabitStore.shared(sync: false),
+              let habits = try? container.mainContext.fetch(
+                FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.createdAt)])
+              )
         else { return TodayEntry(date: now, tint: tint) }
+
         let due = habits.filter { $0.scheduled(now) }
-        let items = due.filter { $0.minutes == 0 }.prefix(3).map {
+        // Surface remaining undone instant habits first so checking them off advances the list.
+        let instant = due.filter { $0.minutes == 0 }
+        let ordered = instant.filter { !$0.completed(now) } + instant.filter { $0.completed(now) }
+        let items = ordered.prefix(3).map {
             TodayEntry.Item(habit: HabitChoice(id: $0.id, title: $0.title), done: $0.completed(now))
         }
-        return TodayEntry(date: now, done: due.filter { $0.completed(now) }.count, total: due.count,
-                          items: Array(items), tint: tint)
+        return TodayEntry(
+            date: now,
+            done: due.filter { $0.completed(now) }.count,
+            total: due.count,
+            items: Array(items),
+            tint: tint
+        )
     }
 }
 
@@ -206,39 +220,40 @@ struct TodayWidgetView: View {
     let entry: TodayEntry
 
     var body: some View {
-        let tint = Theme.accent(entry.tint)
-        let onTint = Theme.onAccent(entry.tint)
         let progress = entry.total == 0 ? 0 : Double(entry.done) / Double(entry.total)
+
         HStack(spacing: 16) {
-            ZStack {
-                Circle().inset(by: 4.5).stroke(Theme.track, lineWidth: 9)
-                Circle().inset(by: 4.5)
-                    .trim(from: 0, to: max(0.001, progress))
-                    .stroke(tint, style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
+            OrbitalProgressRing(
+                value: progress,
+                tint: entry.tint,
+                lineWidth: 8,
+                showNode: entry.done > 0 && entry.done < entry.total
+            ) {
+                VStack(spacing: 1) {
                     Text("\(entry.done)/\(entry.total)")
-                        .font(.system(size: 22, weight: .black, design: .rounded))
+                        .font(.system(size: 20, weight: .bold))
+                        .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("today")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                    Text("TODAY")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
                         .foregroundStyle(Theme.secondary)
                 }
             }
-            .frame(width: 96, height: 96)
+            .frame(width: 92, height: 92)
 
             VStack(alignment: .leading, spacing: 10) {
                 if entry.items.isEmpty {
                     Text("No instant habits today")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                 } else {
                     ForEach(entry.items) { item in
                         Button(intent: LogHabit(habit: item.habit)) {
                             HStack(spacing: 10) {
-                                WidgetToggle(done: item.done, tint: tint, onTint: onTint, size: 26)
+                                BinaryOrb(done: item.done, tint: entry.tint, size: 24)
                                 Text(item.habit.title)
-                                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                                    .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(item.done ? Theme.secondary : Theme.text)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
@@ -274,11 +289,11 @@ struct FocusEntry: TimelineEntry, Sendable {
 
 struct FocusProvider: TimelineProvider {
     /// Read straight from the app group so the provider needs no main-actor engine.
-    private func current() -> FocusEntry {
+    private func current(at date: Date = .now) -> FocusEntry {
         let defaults = UserDefaults(suiteName: HabitStore.groupID) ?? .standard
         let session = defaults.data(forKey: "focusSession")
             .flatMap { try? JSONDecoder().decode(FocusSession.self, from: $0) } ?? FocusSession()
-        return FocusEntry(date: .now, session: session, tint: Theme.current.rgb)
+        return FocusEntry(date: date, session: session, tint: Theme.current.rgb)
     }
 
     func placeholder(in context: Context) -> FocusEntry {
@@ -290,10 +305,15 @@ struct FocusProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<FocusEntry>) -> Void) {
-        let entry = current()
-        // Refresh when a running interval ends; otherwise wait for the app to reload us.
-        let policy: TimelineReloadPolicy = entry.session.end.map { .after($0) } ?? .never
-        completion(Timeline(entries: [entry], policy: policy))
+        let now = Date.now
+        let entry = current(at: now)
+        if let end = entry.session.end, end > now {
+            // Emit a second entry at the exact deadline so the widget transitions immediately at 00:00.
+            let expired = FocusEntry(date: end, session: entry.session, tint: entry.tint)
+            completion(Timeline(entries: [entry, expired], policy: .after(end)))
+        } else {
+            completion(Timeline(entries: [entry], policy: .never))
+        }
     }
 }
 
@@ -302,7 +322,7 @@ struct FocusWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     private var running: Bool {
-        if let end = entry.session.end { return end > .now }
+        if let end = entry.session.end { return end > entry.date }
         return false
     }
 
@@ -312,23 +332,29 @@ struct FocusWidgetView: View {
         Group {
             switch family {
             case .accessoryCircular:
-                Button(intent: ToggleFocus()) {
-                    ZStack {
-                        AccessoryWidgetBackground()
+                ZStack {
+                    AccessoryWidgetBackground()
+                    Button(intent: ToggleFocus()) {
                         VStack(spacing: 1) {
                             Text(session.phase.rawValue.uppercased())
-                                .font(.system(size: 9, weight: .heavy, design: .rounded))
-                            time(session).font(.system(size: 15, weight: .black, design: .rounded))
+                                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            time(session)
+                                .font(.system(size: 14, weight: .bold))
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
                         }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             case .accessoryRectangular:
                 Button(intent: ToggleFocus()) {
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Label(session.phase.rawValue, systemImage: running ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        time(session).font(.system(size: 26, weight: .black, design: .rounded))
+                            .font(.system(size: 12, weight: .bold))
+                        time(session)
+                            .font(.system(size: 24, weight: .bold))
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -336,30 +362,31 @@ struct FocusWidgetView: View {
             default:
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text(session.phase.rawValue)
-                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Theme.secondary)
+                        Text(session.phase.rawValue.uppercased())
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .tracking(0.9)
+                            .foregroundStyle(running ? tint : Theme.secondary)
                         Spacer()
                         Button(intent: ToggleFocus()) {
                             Image(systemName: running ? "pause.fill" : "play.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Theme.onInk)
-                                .frame(width: 34, height: 34)
-                                .background(Theme.ink, in: Circle())
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.onAccent(entry.tint))
+                                .frame(width: 32, height: 32)
+                                .background(Theme.gradient(for: entry.tint), in: Circle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(running ? "Pause" : "Start")
                     }
                     Spacer(minLength: 0)
                     time(session)
-                        .font(.system(size: 34, weight: .black, design: .rounded))
+                        .font(.system(size: 32, weight: .bold))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                         .foregroundStyle(Theme.text)
                     progress(session, tint: tint)
                         .padding(.top, 8)
-                    Text(session.habitTitle ?? "\(session.work) / \(session.rest) focus")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    Text(session.habitTitle ?? "\(session.work)/\(session.rest) orbit")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
                         .padding(.top, 6)
@@ -370,26 +397,26 @@ struct FocusWidgetView: View {
     }
 
     @ViewBuilder private func time(_ session: FocusSession) -> some View {
-        if let end = session.end, end > .now {
-            Text(timerInterval: Date.now...end, countsDown: true, showsHours: false)
+        if let end = session.end, end > entry.date {
+            let showsHours = end.timeIntervalSince(entry.date) >= 3600
+            Text(timerInterval: entry.date...end, countsDown: true, showsHours: showsHours)
                 .monospacedDigit()
         } else {
-            let seconds = Int(ceil(session.remaining()))
-            Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
+            Text(FocusSession.clockString(session.remaining(at: entry.date)))
                 .monospacedDigit()
         }
     }
 
     @ViewBuilder private func progress(_ session: FocusSession, tint: Color) -> some View {
         let total = Double(session.total)
-        if let end = session.end, end > .now {
+        if let end = session.end, end > entry.date {
             ProgressView(timerInterval: end.addingTimeInterval(-total)...end, countsDown: true) {
                 EmptyView()
             } currentValueLabel: { EmptyView() }
                 .progressViewStyle(.linear)
                 .tint(tint)
         } else {
-            ProgressView(value: min(1, session.remaining() / max(total, 1)))
+            ProgressView(value: min(1, session.remaining(at: entry.date) / max(total, 1)))
                 .progressViewStyle(.linear)
                 .tint(tint)
         }
@@ -410,25 +437,40 @@ struct FocusWidget: Widget {
 struct FocusLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FocusActivity.self) { context in
-            let tint = Theme.accent(context.attributes.tint)
+            let tintRGB = context.state.tint
+            let tint = Theme.accent(tintRGB)
+            let hasHabitToLog = context.state.phase == FocusPhase.work.rawValue && !context.attributes.habit.isEmpty
+
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.isStale ? "\(context.state.phase) complete" : context.state.phase)
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundStyle(Theme.secondary)
-                        Text(context.isStale ? "Open Binary to log it" : title(context.attributes.habit))
-                            .font(.system(size: 17, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            context.isStale
+                                ? "\(context.state.phase.uppercased()) COMPLETE"
+                                : context.state.phase.uppercased()
+                        )
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .tracking(0.9)
+                        .foregroundStyle(tint)
+
+                        Text(
+                            context.isStale
+                                ? (hasHabitToLog ? "Open Binary to log it" : "Open Binary for the next interval")
+                                : title(context.attributes.habit)
+                        )
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
                     }
                     Spacer()
                     if !context.isStale {
                         clock(context.state)
-                            .font(.system(size: 32, weight: .black, design: .rounded))
+                            .font(.system(size: 28, weight: .bold))
                             .foregroundStyle(Theme.text)
-                            .frame(maxWidth: 120, alignment: .trailing)
-                        control(context.state)
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
+                            .frame(maxWidth: 128, alignment: .trailing)
+                        control(context.state, tintRGB: tintRGB)
                     }
                 }
                 if !context.isStale { progress(context.state, tint: tint) }
@@ -437,64 +479,73 @@ struct FocusLiveActivity: Widget {
             .activityBackgroundTint(Theme.surface)
             .activitySystemActionForegroundColor(Theme.text)
         } dynamicIsland: { context in
-            let tint = Theme.accent(context.attributes.tint)
+            let tintRGB = context.state.tint
+            let tint = Theme.accent(tintRGB)
+
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(context.state.phase)
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    Text(context.state.phase.uppercased())
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
                         .foregroundStyle(tint)
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if !context.isStale { control(context.state, dark: true) }
+                    if !context.isStale { control(context.state, tintRGB: tintRGB) }
                 }
                 DynamicIslandExpandedRegion(.center) {
                     if context.isStale {
-                        Text("Complete").font(.system(size: 16, weight: .heavy, design: .rounded))
+                        Text("Complete")
+                            .font(.system(size: 16, weight: .bold))
                     } else {
                         clock(context.state)
-                            .font(.system(size: 28, weight: .black, design: .rounded))
-                            .frame(maxWidth: 120)
+                            .font(.system(size: 26, weight: .bold))
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
+                            .frame(maxWidth: 132)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
                         if !context.attributes.habit.isEmpty {
                             Text(context.attributes.habit)
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(.secondary)
                         }
                         if !context.isStale { progress(context.state, tint: tint) }
                     }
                 }
             } compactLeading: {
-                Image(systemName: context.state.phase == "Work" ? "circle.fill" : "circle")
+                Image(systemName: context.state.phase == FocusPhase.work.rawValue ? "circle.fill" : "circle")
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(tint)
             } compactTrailing: {
                 if context.isStale {
                     Image(systemName: "checkmark").foregroundStyle(tint)
                 } else {
                     clock(context.state)
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .frame(width: 48)
+                        .font(.system(size: 13, weight: .bold))
+                        .minimumScaleFactor(0.75)
+                        .lineLimit(1)
+                        .frame(minWidth: 44, maxWidth: 68, alignment: .trailing)
                 }
             } minimal: {
-                Image(systemName: "timer").foregroundStyle(tint)
+                Image(systemName: "scope").foregroundStyle(tint)
             }
         }
     }
 
     private func title(_ habit: String) -> String {
-        habit.isEmpty ? "Focus session" : habit
+        habit.isEmpty ? "Free session" : habit
     }
 
     private func clock(_ state: FocusActivity.ContentState) -> some View {
         Group {
             if let end = state.end {
                 let start = end.addingTimeInterval(-Double(max(1, state.seconds)))
-                Text(timerInterval: start...end, countsDown: true, showsHours: false)
+                Text(timerInterval: start...end, countsDown: true, showsHours: state.seconds >= 3600)
             } else {
-                Text(String(format: "%02d:%02d", state.seconds / 60, state.seconds % 60))
+                Text(FocusSession.clockString(Double(state.seconds)))
             }
         }
         .monospacedDigit()
@@ -517,14 +568,13 @@ struct FocusLiveActivity: Widget {
         }
     }
 
-    /// Ink button on the Lock Screen; white on the always-dark Dynamic Island.
-    private func control(_ state: FocusActivity.ContentState, dark: Bool = false) -> some View {
+    private func control(_ state: FocusActivity.ContentState, tintRGB: UInt32) -> some View {
         Button(intent: ToggleFocus()) {
             Image(systemName: state.end == nil ? "play.fill" : "pause.fill")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(dark ? Color.black : Theme.onInk)
-                .frame(width: 42, height: 42)
-                .background(dark ? Color.white : Theme.ink, in: Circle())
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.onAccent(tintRGB))
+                .frame(width: 40, height: 40)
+                .background(Theme.gradient(for: tintRGB), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(state.end == nil ? "Resume" : "Pause")
