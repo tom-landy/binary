@@ -519,7 +519,16 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
-                Section("Help") {
+                Section("About") {
+                    HStack {
+                        Text("Binary - Habits & Focus")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(appVersion)
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Theme.secondary)
+                    }
                     Button { showGuide = true } label: {
                         Label("How Binary works", systemImage: "questionmark.circle")
                             .foregroundStyle(Theme.text)
@@ -571,6 +580,12 @@ struct SettingsView: View {
             } message: { Text(iconError ?? "") }
         }
         .presentationBackground(Theme.background)
+    }
+
+    private var appVersion: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        return "v\(short) (\(build))"
     }
 
     nonisolated private static func notificationsDenied() async -> Bool {

@@ -1,6 +1,6 @@
-# Binary
+# Binary - Habits & Focus
 
-Binary is Warhound’s habit tracker and Work/Rest focus timer for iPhone, iPad, and Apple Watch.
+**Binary** (`Binary - Habits & Focus`) is Warhound’s daily habit tracker and Work/Rest focus timer for iPhone, iPad, and Apple Watch.
 
 Its **Orbital** interface mirrors the Warhound Binary app icon—deep obsidian dark mode, crisp alabaster light mode, two-stop accent gradients, tactile binary orb toggles, 7-day cadence strips, and a 60-tick chronograph focus dial.
 
