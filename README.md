@@ -42,7 +42,7 @@ One-time setup, in this order:
 
 1. In the Apple Developer portal, register the three bundle identifiers, the App Group and the iCloud container listed in the table above.
 2. In App Store Connect, create the app record with bundle identifier `com.warhound.binary`.
-3. Run Binary once from Xcode on a device signed into iCloud, create a habit, then open CloudKit Console, select `iCloud.com.warhound.binary` and choose **Deploy Schema Changes** to production. TestFlight builds use the production CloudKit environment, so sync fails until this is done.
+3. Run Binary once from Xcode on a device signed into iCloud, create a habit and mark it done (so both `CD_Habit` and `CD_HabitLog` exist), then open CloudKit Console, select `iCloud.com.warhound.binary` and choose **Deploy Schema Changes** to production. TestFlight builds use the production CloudKit environment, so sync fails until this is done.
 
 For each build:
 
@@ -53,12 +53,13 @@ For each build:
 
 ## Device checks
 
-- Create an instant weekday habit and a timed habit. Toggle the instant habit in the app and in its Home Screen or Lock Screen widget. Check the row’s 7-day cadence strip, the header orbital gauge, and the streak pill. Tap the binary orb on the timed habit to mark it done manually, and hold any row to edit.
-- Start a session, then tap a different timed habit, a preset, Reset, Skip, the inactive Work/Rest segment, or the Free button. Binary should ask before replacing or discarding an in-progress interval.
+- On a fresh install, confirm the first-run guide appears, tapping **Add your first habit** opens the New habit sheet, and **Settings → About** displays `Binary - Habits & Focus`, the version/build number, and **How Binary works**.
+- Create a check-off weekday habit and a timed habit. Toggle the check-off habit in the app and in its Home Screen or Lock Screen widget. Check the row’s 7-day strip, the header gauge, and the streak pill. Tap the orb on the timed habit to mark it done manually, and press and hold any row to edit. Confirm Today, Focus, and New/Edit Habit stay locked without unnecessary scrolling.
+- Start a timer, then tap a different timed habit, a preset, Reset, Skip, the inactive Work/Rest segment, or the **Clear** button. Binary should ask before replacing or discarding an active timer.
 - Edit or delete a timed habit while it is loaded in Focus and confirm the Focus screen and widgets stay in sync.
-- Give a timed habit a one-minute Work interval (and also spot-check a 90-minute custom interval for `H:MM:SS` formatting). Pause and resume in the app and in the Live Activity. Let Work finish, reopen Binary if it was suspended, and verify the timed habit logs on the Work deadline’s date.
-- Enable completion notifications and test a locked-device interval. Confirm that denying notification permission surfaces an inline link to iOS Settings instead of silently reverting the toggle. Test Keep screen awake before and after returning from background.
-- Add the medium Today widget and toggle habits from it—confirm undone instant habits surface first, and that toggling a widget while the app is closed syncs to iCloud on next foreground wake.
-- Test the Focus widget: confirm the live countdown flips cleanly from Pause to Play at `00:00`. Let a habit-linked Work interval finish with Binary closed, then press Play on the widget: the habit should log, Rest should start, and a Live Activity should appear. Confirm stale Live Activities show `"Open Binary to log it"` only for habit-linked Work intervals, and `"Open Binary for the next interval"` for Rest and Free sessions.
-- Test Siri shortcuts, Action Button shortcut assignment, and the Binary Focus filter (verifying the Focus filter leaves paused sessions untouched and updates the Focus widget). Test light and dark appearance, and switch among the 10 gradient accents while a Live Activity is running to confirm live tint updates and Home Screen icon matching.
+- Give a timed habit a one-minute Work timer (and spot-check a 90-minute custom timer for `H:MM:SS` formatting). Pause and resume in the app and in the Live Activity. Let Work finish, reopen Binary if it was suspended, and verify the timed habit logs on the Work deadline’s date.
+- Enable completion notifications and test a locked-device timer. Confirm that denying notification permission shows an inline **Open Settings** link instead of silently reverting the toggle. Test Keep screen awake before and after returning from background.
+- Add the medium Today widget and toggle habits from it—confirm undone check-off habits surface first, and that toggling a widget while the app is closed syncs to iCloud on next foreground wake.
+- Test the Binary Timer widget: confirm the live countdown flips cleanly from Pause to Play at `00:00`. Let a habit-linked Work timer finish with Binary closed, then press Play on the widget: the habit should log, Rest should start, and a Live Activity should appear. Confirm stale Live Activities show `"Open Binary to save"` only for habit-linked Work rounds, and `"Open Binary for the next round"` for Rest and free timers.
+- Test Siri shortcuts, Action Button shortcut assignment, and the Binary Focus filter (verifying the Focus filter leaves paused timers untouched and updates the timer widget). Test light and dark appearance, and switch among the 10 gradient accents while a Live Activity is running to confirm live tint updates and app icon matching.
 - Open Binary on an iPad and confirm the two-pane layout at regular width. Toggle a habit on the paired Watch and verify iCloud sync and rollover across midnight.
