@@ -528,7 +528,11 @@ struct SettingsView: View {
                         let center = UNUserNotificationCenter.current()
                         let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) == true
                         reminders = granted
-                        notificationDenied = !granted && (await Self.notificationsDenied())
+                        if granted {
+                            notificationDenied = false
+                        } else {
+                            notificationDenied = await Self.notificationsDenied()
+                        }
                     } else {
                         notificationDenied = false
                     }
