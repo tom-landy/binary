@@ -47,39 +47,49 @@ struct HabitsView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    if habits.isEmpty {
-                        empty
-                    } else {
-                        telemetryBar
-                        VStack(spacing: 10) {
-                            ForEach(today) { habitRow($0) }
-                            addHabitRow
-                        }
-                        if !offToday.isEmpty {
-                            Text("Not today").eyebrow()
-                                .padding(.top, 28)
-                                .padding(.bottom, 10)
-                                .padding(.leading, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+
+                if habits.isEmpty {
+                    empty
+                        .padding(.horizontal, 20)
+                    Spacer(minLength: 0)
+                } else {
+                    telemetryBar
+                        .padding(.horizontal, 20)
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
                             VStack(spacing: 10) {
-                                ForEach(offToday) { habitRow($0).opacity(0.55) }
+                                ForEach(today) { habitRow($0) }
+                                addHabitRow
                             }
+                            if !offToday.isEmpty {
+                                Text("Not today").eyebrow()
+                                    .padding(.top, 28)
+                                    .padding(.bottom, 10)
+                                    .padding(.leading, 4)
+                                VStack(spacing: 10) {
+                                    ForEach(offToday) { habitRow($0).opacity(0.55) }
+                                }
+                            }
+                            Text("Press and hold a habit to edit")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.tertiary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 22)
                         }
-                        Text("Press and hold a habit to edit")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.tertiary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 22)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 24)
                     }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 36)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
             }
-            .scrollIndicators(.hidden)
+            .frame(maxWidth: 640, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task {
             while !Task.isCancelled {
@@ -534,8 +544,10 @@ struct HabitEditor: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 24)
+                .padding(.bottom, 16)
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
         }
         .safeAreaInset(edge: .bottom) {

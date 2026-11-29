@@ -528,6 +528,7 @@ struct SettingsView: View {
                 .listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .background(Theme.background)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
