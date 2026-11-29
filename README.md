@@ -36,7 +36,7 @@ xcodebuild -project Binary.xcodeproj -scheme Binary \
 
 ## TestFlight
 
-Already set in the project: version 1.0 (build 1), privacy manifests (`PrivacyInfo.xcprivacy`) for the app, widget extension, and Watch app, the encryption declaration (`ITSAppUsesNonExemptEncryption` = NO, so uploads skip the export compliance question), all four iPad orientations, the app category, and a launch background that matches Orbital light and dark mode. Every push to `main` and every pull request is compiled by the GitHub Actions workflow in `.github/workflows/build.yml`.
+Already set in the project: version 1.0.1 (build 1), privacy manifests (`PrivacyInfo.xcprivacy`) for the app, widget extension, and Watch app, the encryption declaration (`ITSAppUsesNonExemptEncryption` = NO, so uploads skip the export compliance question), all four iPad orientations, the app category, and a launch background that matches Orbital light and dark mode. Every push to `main` and every pull request is compiled by the GitHub Actions workflow in `.github/workflows/build.yml`.
 
 One-time setup, in this order:
 
