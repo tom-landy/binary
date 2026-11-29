@@ -142,8 +142,8 @@ struct Workspace: View {
             if habits.isEmpty {
                 OnboardingView(
                     theme: theme,
-                    primaryTitle: "Add your first habit",
-                    secondaryTitle: "Skip for now",
+                    primaryTitle: "Add a habit",
+                    secondaryTitle: "Skip",
                     primaryAction: {
                         page = .habits
                         openNewHabitAfterIntro = true
@@ -392,36 +392,31 @@ struct OnboardingView: View {
                 HStack(spacing: 14) {
                     BinaryMark(tint: theme.rgb)
                         .frame(width: 54, height: 54)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Binary")
                             .font(.system(size: 32, weight: .bold))
                             .tracking(-0.8)
                             .foregroundStyle(Theme.text)
-                        Text("Every day is a 1 or a 0.")
-                            .font(.system(size: 16, weight: .medium))
+                        Text("A daily habit tracker with a built-in focus timer.")
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
-                Text("A daily habit tracker with a built-in focus timer.")
-                    .font(.system(size: 15, weight: .regular))
-                    .lineSpacing(3)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.top, 14)
-
-                Spacer(minLength: 20)
+                Spacer(minLength: 24)
 
                 VStack(spacing: 12) {
                     guideRow(
-                        title: "Tap when it’s done",
-                        detail: "Did it today? Tap the habit. Your last seven days sit right underneath."
+                        title: "Track your habits",
+                        detail: "Mark habits as complete and view your seven-day history."
                     ) {
                         BinaryOrb(done: true, tint: theme.rgb, size: 34)
                     }
 
                     guideRow(
-                        title: "Time the hard ones",
-                        detail: "Give a habit a timer and it checks itself off when time’s up."
+                        title: "Set a timer",
+                        detail: "Set a duration for any habit. It is automatically marked as complete when the timer ends."
                     ) {
                         Image(systemName: "timer")
                             .font(.system(size: 16, weight: .bold))
@@ -431,8 +426,8 @@ struct OnboardingView: View {
                     }
 
                     guideRow(
-                        title: "Hold to edit",
-                        detail: "Press and hold any habit to change it, or add a widget to check off from your Home Screen."
+                        title: "Manage your habits",
+                        detail: "Press and hold to edit a habit. Complete habits directly from your Home Screen using widgets."
                     ) {
                         Image(systemName: "hand.tap")
                             .font(.system(size: 16, weight: .bold))

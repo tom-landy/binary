@@ -53,7 +53,7 @@ For each build:
 
 ## Device checks
 
-- On a fresh install, confirm the first-run guide appears, tapping **Add your first habit** opens the New habit sheet, and **Settings → About** displays `Binary - Habits & Focus`, the version/build number, and **How Binary works**.
+- On a fresh install, confirm the first-run guide appears, tapping **Add a habit** opens the New habit sheet, and **Settings → About** displays `Binary - Habits & Focus`, the version/build number, and **How Binary works**.
 - Create a check-off weekday habit and a timed habit. Toggle the check-off habit in the app and in its Home Screen or Lock Screen widget. Check the row’s 7-day strip, the header gauge, and the streak pill. Tap the orb on the timed habit to mark it done manually, and press and hold any row to edit. Confirm Today, Focus, and New/Edit Habit stay locked without unnecessary scrolling.
 - Start a timer, then tap a different timed habit, a preset, Reset, Skip, the inactive Work/Rest segment, or the **Clear** button. Binary should ask before replacing or discarding an active timer.
 - Edit or delete a timed habit while it is loaded in Focus and confirm the Focus screen and widgets stay in sync.
