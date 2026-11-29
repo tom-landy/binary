@@ -124,6 +124,12 @@ enum Theme: String, CaseIterable, Identifiable, Sendable {
         return makeColor(mix(components(rgb), (0, 0, 0), 0.12))
     }
 
+    /// Light top stop of the brand mark's orbit, matching Design/icon/generate.py.
+    static func markLight(_ rgb: UInt32) -> Color {
+        if rgb == Theme.violet.rgb { return color(0xC4A6FF) }
+        return makeColor(mix(components(rgb), (1, 1, 1), 0.4))
+    }
+
     /// Two-stop luminous gradient matching the Warhound Binary app icons.
     static func gradient(
         for rgb: UInt32,
@@ -178,80 +184,40 @@ enum Appearance: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Shared Orbital Components
 
-/// The Binary brand mark: tilted open orbital arc, moon in its gap, and inner planet.
+/// The Binary brand mark: a binary star. Two solid stars on opposite sides of one faint orbit.
+/// Proportions mirror Design/icon/generate.py: stroke about 13.7% of the mark's width,
+/// star radius 0.64 x stroke, stars at 45 and 225 degrees, orbit at 38% opacity.
 struct BinaryMark: View {
     var tint: UInt32 = Theme.violet.rgb
 
     var body: some View {
         Canvas { context, size in
             let s = min(size.width, size.height)
-            let cx = size.width / 2
-            let cy = size.height / 2
-
-            // Geometry mirrors Design/icon/generate.py (rx=330, ry=265, tilt=-40deg).
-            let rx = 330.0
-            let ry = 265.0
-            let tilt = -40.0 * .pi / 180.0
-            let cosT = cos(tilt)
-            let sinT = sin(tilt)
-
-            func point(_ angleDeg: Double, scale: Double = 1.0) -> CGPoint {
-                let rad = angleDeg * .pi / 180.0
-                let x = rx * scale * cos(rad)
-                let y = ry * scale * sin(rad)
-                return CGPoint(x: x * cosT - y * sinT, y: x * sinT + y * cosT)
-            }
-
-            let strokeDesign = 96.0
-            let moonR = 58.0
-            let planetR = 82.0
-            // Bounding span of the mark in design units is ~730.
-            let k = (s * 0.90) / 730.0
-
-            func map(_ p: CGPoint) -> CGPoint {
-                CGPoint(x: cx + p.x * k, y: cy + p.y * k)
-            }
+            let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+            let span = s * 0.90                    // the mark fills 90% of its frame
+            let stroke = span * 0.1365             // same stroke-to-span ratio as the app icon
+            let orbit = span / 2 - stroke / 2      // centreline radius of the orbit
+            let star = stroke * 0.639
 
             let shading = GraphicsContext.Shading.linearGradient(
-                Gradient(colors: [Theme.lightAccent(tint), Theme.deepAccent(tint)]),
-                startPoint: CGPoint(x: cx, y: cy - s * 0.45),
-                endPoint: CGPoint(x: cx, y: cy + s * 0.45)
+                Gradient(colors: [Theme.markLight(tint), Theme.deepAccent(tint)]),
+                startPoint: CGPoint(x: centre.x, y: centre.y - orbit),
+                endPoint: CGPoint(x: centre.x, y: centre.y + orbit)
             )
+            let ring = Path(ellipseIn: CGRect(x: centre.x - orbit, y: centre.y - orbit,
+                                              width: orbit * 2, height: orbit * 2))
+            var faint = context
+            faint.opacity = 0.38
+            faint.stroke(ring, with: shading, lineWidth: stroke)
 
-            var arc = Path()
-            let steps = 120
-            let startDeg = 32.0
-            let endDeg = 328.0
-            for i in 0...steps {
-                let deg = startDeg + (endDeg - startDeg) * Double(i) / Double(steps)
-                let pt = map(point(deg))
-                if i == 0 { arc.move(to: pt) } else { arc.addLine(to: pt) }
+            for degrees in [45.0, 225.0] {
+                let angle = degrees * .pi / 180
+                let point = CGPoint(x: centre.x + orbit * cos(angle), y: centre.y - orbit * sin(angle))
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - star, y: point.y - star, width: star * 2, height: star * 2)),
+                    with: .color(Theme.color(tint))
+                )
             }
-            context.stroke(
-                arc,
-                with: shading,
-                style: StrokeStyle(lineWidth: strokeDesign * k, lineCap: .round, lineJoin: .round)
-            )
-
-            let moonCenter = map(point(0))
-            let moonRadius = moonR * k
-            context.fill(
-                Path(ellipseIn: CGRect(
-                    x: moonCenter.x - moonRadius, y: moonCenter.y - moonRadius,
-                    width: moonRadius * 2, height: moonRadius * 2
-                )),
-                with: shading
-            )
-
-            let planetCenter = map(point(180, scale: 0.42))
-            let planetRadius = planetR * k
-            context.fill(
-                Path(ellipseIn: CGRect(
-                    x: planetCenter.x - planetRadius, y: planetCenter.y - planetRadius,
-                    width: planetRadius * 2, height: planetRadius * 2
-                )),
-                with: shading
-            )
         }
         .accessibilityHidden(true)
     }
