@@ -114,7 +114,7 @@ struct HabitsView: View {
                     OrbitalIconButton(systemImage: "gearshape", label: "Settings", action: openSettings)
                 }
             }
-            .frame(height: 44)
+            .frame(height: 48)
 
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -404,12 +404,12 @@ struct OrbitalIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.text)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Theme.surface, in: Circle())
                 .overlay { Circle().strokeBorder(Theme.border, lineWidth: 1) }
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

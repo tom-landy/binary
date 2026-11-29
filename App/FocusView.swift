@@ -47,30 +47,33 @@ struct FocusView: View {
             .animation(.easeInOut(duration: 0.45), value: running)
             .animation(.easeInOut(duration: 0.45), value: working)
 
-            ScrollView {
-                VStack(spacing: 0) {
-                    header(session)
+            VStack(spacing: 0) {
+                header(session)
 
-                    phaseControl(session)
-                        .padding(.top, 18)
+                Spacer(minLength: 10)
 
-                    TimelineView(.animation(minimumInterval: 0.25, paused: session.end == nil)) { tick in
-                        dial(session, at: tick.date)
-                    }
-                    .padding(.top, 26)
+                phaseControl(session)
 
-                    controls(session)
-                        .padding(.top, 30)
+                Spacer(minLength: 14)
 
-                    intervals(session)
-                        .padding(.top, 28)
+                TimelineView(.animation(minimumInterval: 0.25, paused: session.end == nil)) { tick in
+                    dial(session, at: tick.date)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 36)
-                .frame(maxWidth: 500)
-                .frame(maxWidth: .infinity)
+                .layoutPriority(-1)
+
+                Spacer(minLength: 14)
+
+                controls(session)
+
+                Spacer(minLength: 16)
+
+                intervals(session)
             }
-            .scrollIndicators(.hidden)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 18)
+            .frame(maxWidth: 500, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .sheet(isPresented: $custom) { customSheet }
     }
@@ -78,26 +81,28 @@ struct FocusView: View {
     // MARK: Header
 
     private func header(_ session: FocusSession) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             HStack {
                 if session.habitID != nil {
                     Button(action: clearHabit) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                             Text("Free")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(Theme.secondary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 30)
+                        .padding(.horizontal, 14)
+                        .frame(height: 38)
                         .background(Theme.surface, in: Capsule())
                         .overlay { Capsule().strokeBorder(Theme.border, lineWidth: 1) }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Switch to free session")
                 } else {
-                    Color.clear.frame(width: 44, height: 44)
+                    Color.clear.frame(width: 48, height: 48)
                 }
 
                 Spacer()
@@ -110,10 +115,10 @@ struct FocusView: View {
                 if showsSettings {
                     OrbitalIconButton(systemImage: "gearshape", label: "Settings", action: openSettings)
                 } else {
-                    Color.clear.frame(width: 44, height: 44)
+                    Color.clear.frame(width: 48, height: 48)
                 }
             }
-            .frame(height: 44)
+            .frame(height: 48)
 
             Text(session.habitTitle ?? "Free session")
                 .font(.system(size: 28, weight: .bold))
@@ -145,10 +150,10 @@ struct FocusView: View {
     private func phaseSegment(_ title: String, active: Bool) -> some View {
         Button { if !active { skip() } } label: {
             Text(title)
-                .font(.system(size: 13, weight: active ? .bold : .semibold))
+                .font(.system(size: 15, weight: active ? .bold : .semibold))
                 .foregroundStyle(active ? Theme.text : Theme.secondary)
-                .padding(.horizontal, 22)
-                .frame(height: 32)
+                .padding(.horizontal, 28)
+                .frame(height: 40)
                 .background {
                     if active {
                         Capsule()
@@ -218,12 +223,12 @@ struct FocusView: View {
                             .foregroundStyle(Theme.secondary)
                     }
                 }
-                .padding(36)
+                .padding(34)
             }
-            .padding(28)
+            .padding(26)
         }
-        .frame(maxWidth: 296)
         .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: 296, maxHeight: 296)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(session.phase.rawValue), \(FocusSession.clockString(remaining)) remaining of \(minutes) minutes"
@@ -241,10 +246,10 @@ struct FocusView: View {
 
             Button(action: play) {
                 Image(systemName: running ? "pause.fill" : "play.fill")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(theme.onColor)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 82, height: 82)
+                    .frame(width: 86, height: 86)
                     .background(theme.gradient, in: Circle())
                     .shadow(color: theme.glow.opacity(running ? 0.45 : 0.30), radius: 18, y: 8)
             }
@@ -258,9 +263,9 @@ struct FocusView: View {
     private func secondaryControl(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Theme.text)
-                .frame(width: 54, height: 54)
+                .frame(width: 62, height: 62)
                 .background(Theme.surface, in: Circle())
                 .overlay { Circle().strokeBorder(Theme.border, lineWidth: 1) }
                 .shadow(color: Theme.shadow, radius: 10, y: 4)
@@ -277,7 +282,7 @@ struct FocusView: View {
 
         return VStack(spacing: 10) {
             Text("Presets").eyebrow()
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ForEach(Self.presets.indices, id: \.self) { index in
                     let preset = Self.presets[index]
                     intervalChip(
@@ -300,9 +305,9 @@ struct FocusView: View {
     private func intervalChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .font(.system(size: 15, weight: .bold, design: .monospaced))
                 .foregroundStyle(selected ? theme.onColor : Theme.secondary)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 50)
                 .background {
                     if selected {
                         Capsule().fill(theme.gradient)
@@ -313,6 +318,7 @@ struct FocusView: View {
                 .overlay {
                     Capsule().strokeBorder(selected ? .clear : Theme.border, lineWidth: 1)
                 }
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
