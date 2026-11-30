@@ -44,12 +44,24 @@ One-time setup, in this order:
 2. In App Store Connect, create the app record with bundle identifier `com.warhound.binary`.
 3. Run Binary once from Xcode on a device signed into iCloud, create a habit and mark it done (so both `CD_Habit` and `CD_HabitLog` exist), then open CloudKit Console, select `iCloud.com.warhound.binary` and choose **Deploy Schema Changes** to production. TestFlight builds use the production CloudKit environment, so sync fails until this is done.
 
-For each build:
+## Xcode Cloud
 
-1. Increase `CURRENT_PROJECT_VERSION` in `project.yml` (App Store Connect rejects a repeated build number), then run `xcodegen generate`.
-2. Select **Any iOS Device (arm64)** as the destination and choose **Product → Archive**.
-3. In Organizer, choose **Distribute App → TestFlight & App Store**. Xcode switches the push entitlement to production when it signs for distribution.
-4. When processing finishes in App Store Connect, add the build to an internal testing group. External testers also need a short beta description and Beta App Review.
+Builds for TestFlight run on Xcode Cloud. `ci_scripts/ci_post_clone.sh` runs after each clone and generates `Binary.xcodeproj` from `project.yml`, because the project file is not committed. Xcode Cloud assigns a new build number to every build, so `CURRENT_PROJECT_VERSION` no longer needs changing. Change `MARKETING_VERSION` in `project.yml` when you want a new version number.
+
+One-time setup, in Xcode on a Mac:
+
+1. Pull `main`, run `xcodegen generate`, and open `Binary.xcodeproj`.
+2. Choose **Product → Xcode Cloud → Create Workflow**, select the **Binary** app, and follow the prompts. When asked, grant Xcode Cloud access to the `tom-landy/binary` GitHub repository.
+3. In the workflow editor:
+   - **Start Conditions:** Branch Changes on `main`.
+   - **Environment:** the latest release of Xcode.
+   - **Actions:** add **Archive**, platform iOS, scheme **Binary**, with deployment preparation set to **TestFlight (Internal Testing Only)**.
+   - **Post-Actions:** add **TestFlight Internal Testing** and choose your internal testing group.
+4. Save, then choose **Start Build** for the first run.
+
+Xcode Cloud signs the build with cloud-managed certificates and the capabilities already registered for the three bundle identifiers. Build logs and results are in Xcode's Report navigator under **Cloud**, and in App Store Connect under **Xcode Cloud**.
+
+To build by hand instead, increase `CURRENT_PROJECT_VERSION`, run `xcodegen generate`, choose **Any iOS Device (arm64)**, then **Product → Archive** and **Distribute App → TestFlight & App Store**.
 
 ## Device checks
 
