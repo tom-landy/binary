@@ -1,9 +1,59 @@
 import ActivityKit
 import AudioToolbox
+import CoreData
+import Observation
 import SwiftData
 import SwiftUI
 import UIKit
 import WidgetKit
+
+enum CloudSyncState: Equatable, Sendable {
+    case unavailable
+    case enabled
+    case synced(Date)
+    case error(String)
+}
+
+@MainActor
+@Observable
+final class CloudSyncMonitor {
+    static let shared = CloudSyncMonitor()
+    private(set) var state: CloudSyncState = .enabled
+    private var observing = false
+
+    func configure(available: Bool) {
+        if !available {
+            state = .unavailable
+            return
+        }
+        if state == .unavailable {
+            state = .enabled
+        }
+        guard !observing else { return }
+        observing = true
+        _ = NotificationCenter.default.addObserver(
+            forName: NSPersistentCloudKitContainer.eventChangedNotification,
+            object: nil,
+            queue: nil
+        ) { notification in
+            guard let event = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
+                    as? NSPersistentCloudKitContainer.Event,
+                  let endDate = event.endDate else { return }
+            let next: CloudSyncState?
+            if let error = event.error {
+                next = .error(error.localizedDescription)
+            } else if event.succeeded && (event.type == .import || event.type == .export) {
+                next = .synced(endDate)
+            } else {
+                next = nil
+            }
+            guard let next else { return }
+            Task { @MainActor in
+                CloudSyncMonitor.shared.state = next
+            }
+        }
+    }
+}
 
 @main
 struct BinaryApp: App {
@@ -38,12 +88,14 @@ struct BinaryApp: App {
 
     private func openStore() {
         loadError = nil
+        CloudSyncMonitor.shared.configure(available: true)
         do {
             let container = try HabitStore.make(sync: true)
             HabitStore.register(container, synced: true)
             store = container
             syncAvailable = true
         } catch {
+            CloudSyncMonitor.shared.configure(available: false)
             do {
                 let container = try HabitStore.make(sync: false)
                 HabitStore.register(container, synced: false)
@@ -129,7 +181,7 @@ struct Workspace: View {
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(Theme.text)
         .tint(theme.color)
-        .sheet(isPresented: $settings) { SettingsView(syncAvailable: syncAvailable) }
+        .sheet(isPresented: $settings) { SettingsView() }
         .fullScreenCover(
             isPresented: Binding(get: { !hasSeenIntro }, set: { if !$0 { hasSeenIntro = true } }),
             onDismiss: {
@@ -255,8 +307,9 @@ struct Workspace: View {
     private func apply(_ change: Replacement) {
         switch change {
         case .habit(let habit):
-            engine.configure(work: habit.minutes, rest: engine.session.rest, habit: habit)
-            finishSessionSwitch(endLiveActivity: true)
+            engine.configure(work: habit.minutes, rest: engine.session.rest, habit: habit, autoStart: true)
+            feedback()
+            Task { await refreshSurfaces() }
         case .intervals(let work, let rest):
             engine.configure(work: work, rest: rest)
             finishSessionSwitch(endLiveActivity: true)
@@ -290,7 +343,9 @@ struct Workspace: View {
             if !engine.session.inProgress &&
                 (engine.session.work != habit.minutes || engine.session.habitTitle != habit.title) {
                 engine.syncHabit(habit)
-                WidgetCenter.shared.reloadAllTimelines()
+            }
+            if engine.session.end == nil {
+                play()
             }
             return
         }
@@ -303,6 +358,7 @@ struct Workspace: View {
         let today = Date.now
         do {
             try habit.setCompleted(!habit.completed(today), date: today, in: context)
+            HabitStore.recordAppEdit(habitID: habit.id, date: today)
             feedback()
             WidgetCenter.shared.reloadAllTimelines()
         } catch { failure = error.localizedDescription }
@@ -340,12 +396,16 @@ struct Workspace: View {
         guard let end = engine.session.end, end <= .now, end != failedDeadline else { return }
         if engine.session.phase == .work,
            let habit = habits.first(where: { $0.id == engine.session.habitID }) {
-            do {
-                try habit.setCompleted(true, date: end, in: context)
-            } catch {
-                failedDeadline = end
-                failure = "Couldn’t save your habit. Tap the timer to try again. \(error.localizedDescription)"
-                return
+            let targetDate = engine.session.completionDate(fallback: end)
+            if habit.scheduled(targetDate) {
+                do {
+                    try habit.setCompleted(true, date: targetDate, in: context)
+                    HabitStore.recordAppEdit(habitID: habit.id, date: targetDate)
+                } catch {
+                    failedDeadline = end
+                    failure = "Couldn’t save your habit. Tap the timer to try again. \(error.localizedDescription)"
+                    return
+                }
             }
         }
         let recentlyEnded = Date.now.timeIntervalSince(end) < 300

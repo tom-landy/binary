@@ -419,7 +419,6 @@ private struct ChronographTicks: View {
 // MARK: - Settings
 
 struct SettingsView: View {
-    let syncAvailable: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @AppStorage(Theme.key, store: Theme.defaults) private var theme = Theme.violet
@@ -514,11 +513,32 @@ struct SettingsView: View {
                 .listRowBackground(Theme.surface)
 
                 Section("iCloud") {
-                    Label(
-                        syncAvailable ? "Synced with iCloud" : "Saved on this device only (iCloud unavailable)",
-                        systemImage: syncAvailable ? "icloud" : "icloud.slash"
-                    )
-                    .foregroundStyle(syncAvailable ? Theme.text : Theme.secondary)
+                    switch CloudSyncMonitor.shared.state {
+                    case .enabled:
+                        Label("iCloud sync enabled", systemImage: "icloud")
+                            .foregroundStyle(Theme.text)
+                    case .synced(let date):
+                        HStack {
+                            Label("Synced with iCloud", systemImage: "checkmark.icloud")
+                                .foregroundStyle(Theme.text)
+                            Spacer()
+                            Text(date, style: .relative)
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Theme.secondary)
+                        }
+                    case .error(let message):
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("iCloud sync issue", systemImage: "exclamationmark.icloud")
+                                .foregroundStyle(.orange)
+                            Text(message)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    case .unavailable:
+                        Label("Saved on this device only (iCloud unavailable)", systemImage: "icloud.slash")
+                            .foregroundStyle(Theme.secondary)
+                    }
                 }
                 .listRowBackground(Theme.surface)
 

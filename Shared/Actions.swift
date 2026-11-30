@@ -51,7 +51,9 @@ struct LogHabit: AppIntent {
         if let record = try context.fetch(descriptor).first, record.minutes == 0, record.scheduled(today) {
             let nextValue = !toggle || !record.completed(today)
             try record.setCompleted(nextValue, date: today, in: context)
-            if !isSynced {
+            if isSynced {
+                HabitStore.recordAppEdit(habitID: record.id, date: today)
+            } else {
                 HabitStore.queueWidgetSync(habitID: record.id, date: today, completed: nextValue)
             }
         }
@@ -83,15 +85,18 @@ struct ToggleFocus: LiveActivityIntent {
         let focus = FocusEngine.shared
         focus.reload()
         if let end = focus.session.end, end <= .now {
-            // The interval finished while Binary wasn't running. Log it, then start the next one.
+            // The interval finished while Binary wasn't running. Log it if scheduled on its intended day, then start the next one.
             if focus.session.phase == .work, let id = focus.session.habitID {
+                let targetDate = focus.session.completionDate(fallback: end)
                 let (container, isSynced) = try HabitStore.containerForIntent()
                 let context = container.mainContext
                 let descriptor = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
-                if let record = try context.fetch(descriptor).first {
-                    try record.setCompleted(true, date: end, in: context)
-                    if !isSynced {
-                        HabitStore.queueWidgetSync(habitID: record.id, date: end, completed: true)
+                if let record = try context.fetch(descriptor).first, record.scheduled(targetDate) {
+                    try record.setCompleted(true, date: targetDate, in: context)
+                    if isSynced {
+                        HabitStore.recordAppEdit(habitID: record.id, date: targetDate)
+                    } else {
+                        HabitStore.queueWidgetSync(habitID: record.id, date: targetDate, completed: true)
                     }
                 }
             }

@@ -109,6 +109,7 @@ struct PendingHabitSync: Codable, Sendable {
     var habitID: UUID
     var date: Date
     var completed: Bool
+    var recordedAt: Date = .now
 }
 
 @MainActor
@@ -116,6 +117,7 @@ enum HabitStore {
     nonisolated static let cloudID = "iCloud.com.warhound.binary"
     nonisolated static let groupID = "group.com.warhound.binary"
     private static let pendingSyncKey = "pendingWidgetHabitSync"
+    private static let localEditsKey = "habitLocalEditTimestamps"
     static let schema = Schema([Habit.self, HabitLog.self])
 
     private static var cached: ModelContainer?
@@ -173,51 +175,121 @@ enum HabitStore {
         #endif
     }
 
+    private static func editKey(habitID: UUID, date: Date) -> String {
+        let day = Calendar.current.startOfDay(for: date)
+        return "\(habitID.uuidString)-\(Int(day.timeIntervalSince1970))"
+    }
+
+    /// Records a newer completion change made directly through the synced store and drops any older queued widget action.
+    static func recordAppEdit(habitID: UUID, date: Date, at timestamp: Date = .now) {
+        guard let defaults = UserDefaults(suiteName: groupID) else { return }
+        let key = editKey(habitID: habitID, date: date)
+        var edits = (defaults.data(forKey: localEditsKey).flatMap {
+            try? JSONDecoder().decode([String: Date].self, from: $0)
+        }) ?? [:]
+        edits[key] = timestamp
+        // Keep only recent entries so defaults stay tiny.
+        let cutoff = timestamp.addingTimeInterval(-14 * 86_400)
+        edits = edits.filter { $0.value >= cutoff }
+        if let encoded = try? JSONEncoder().encode(edits) {
+            defaults.set(encoded, forKey: localEditsKey)
+        }
+
+        if let data = defaults.data(forKey: pendingSyncKey),
+           var queue = try? JSONDecoder().decode([PendingHabitSync].self, from: data) {
+            queue.removeAll {
+                $0.habitID == habitID &&
+                    Calendar.current.isDate($0.date, inSameDayAs: date) &&
+                    $0.recordedAt <= timestamp
+            }
+            if queue.isEmpty {
+                defaults.removeObject(forKey: pendingSyncKey)
+            } else if let encoded = try? JSONEncoder().encode(queue) {
+                defaults.set(encoded, forKey: pendingSyncKey)
+            }
+        }
+    }
+
     /// Queues a local widget write so the main app re-saves it into CloudKit on its next foreground wake.
-    static func queueWidgetSync(habitID: UUID, date: Date, completed: Bool) {
+    static func queueWidgetSync(habitID: UUID, date: Date, completed: Bool, at timestamp: Date = .now) {
         guard let defaults = UserDefaults(suiteName: groupID) else { return }
         var queue = (defaults.data(forKey: pendingSyncKey).flatMap {
             try? JSONDecoder().decode([PendingHabitSync].self, from: $0)
         }) ?? []
         let day = Calendar.current.startOfDay(for: date)
         queue.removeAll { $0.habitID == habitID && Calendar.current.isDate($0.date, inSameDayAs: day) }
-        queue.append(PendingHabitSync(habitID: habitID, date: date, completed: completed))
+        queue.append(PendingHabitSync(habitID: habitID, date: date, completed: completed, recordedAt: timestamp))
         if let encoded = try? JSONEncoder().encode(queue) {
             defaults.set(encoded, forKey: pendingSyncKey)
         }
     }
 
     /// Re-commits queued widget mutations through the CloudKit-backed context so iCloud history exports them.
+    /// Skips stale entries superseded by newer edits and retains entries whose fetch or save fails for retry.
     static func drainWidgetSync(into context: ModelContext) {
         guard let defaults = UserDefaults(suiteName: groupID),
               let data = defaults.data(forKey: pendingSyncKey),
               let queue = try? JSONDecoder().decode([PendingHabitSync].self, from: data),
               !queue.isEmpty else { return }
 
-        var changed = false
+        let localEdits = (defaults.data(forKey: localEditsKey).flatMap {
+            try? JSONDecoder().decode([String: Date].self, from: $0)
+        }) ?? [:]
+
+        var retryQueue: [PendingHabitSync] = []
+        var didMutate = false
+
         for item in queue {
+            let key = editKey(habitID: item.habitID, date: item.date)
+            if let newerEdit = localEdits[key], newerEdit >= item.recordedAt {
+                continue
+            }
+
             let id = item.habitID
             let descriptor = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
-            guard let habit = try? context.fetch(descriptor).first else { continue }
+            let fetched: [Habit]
+            do {
+                fetched = try context.fetch(descriptor)
+            } catch {
+                // Keep failed fetches in the queue so they can be retried later.
+                retryQueue.append(item)
+                continue
+            }
+
+            guard let habit = fetched.first else { continue }
             let matches = (habit.logs ?? []).filter { Calendar.current.isDate($0.date, inSameDayAs: item.date) }
+            if let latestLog = matches.map(\.date).max(), latestLog > item.recordedAt {
+                // A newer completion (e.g., from another device via iCloud) supersedes this widget write.
+                continue
+            }
+
             for log in matches {
                 context.delete(log)
-                changed = true
+                didMutate = true
             }
             if item.completed {
                 context.insert(HabitLog(date: item.date, habit: habit))
-                changed = true
+                didMutate = true
             }
         }
-        if changed {
+
+        if didMutate {
             do {
                 try context.save()
-                defaults.removeObject(forKey: pendingSyncKey)
+                savePendingQueue(retryQueue, to: defaults)
             } catch {
                 context.rollback()
             }
         } else {
+            savePendingQueue(retryQueue, to: defaults)
+        }
+    }
+
+    private static func savePendingQueue(_ queue: [PendingHabitSync], to defaults: UserDefaults) {
+        if queue.isEmpty {
             defaults.removeObject(forKey: pendingSyncKey)
+        } else if let encoded = try? JSONEncoder().encode(queue) {
+            defaults.set(encoded, forKey: pendingSyncKey)
         }
     }
 }

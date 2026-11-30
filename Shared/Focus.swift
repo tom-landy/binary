@@ -30,6 +30,10 @@ struct FocusSession: Codable, Equatable, Sendable {
     var end: Date?
     var habitID: UUID?
     var habitTitle: String?
+    /// Updated Work duration from editing a habit mid-session, applied on Reset or next Work round.
+    var nextWork: Int?
+    /// Timestamp when the current Work round started, so midnight rollovers log on the intended day.
+    var startedDay: Date?
 
     func remaining(at date: Date = .now) -> Double {
         max(0, end?.timeIntervalSince(date) ?? seconds)
@@ -41,6 +45,11 @@ struct FocusSession: Codable, Equatable, Sendable {
     /// True once an interval is running or paused partway through.
     var inProgress: Bool {
         end != nil || seconds < Double(total)
+    }
+
+    /// The intended calendar date to credit when the current Work round completes.
+    func completionDate(fallback: Date) -> Date {
+        startedDay ?? fallback
     }
 
     func activityState(tint: UInt32 = Theme.current.rgb) -> FocusActivity.ContentState {
@@ -67,8 +76,13 @@ struct FocusSession: Codable, Equatable, Sendable {
 
     mutating func advance(at date: Date, autoStart: Bool) {
         phase = phase == .work ? .rest : .work
+        if phase == .work, let pending = nextWork {
+            work = pending
+            nextWork = nil
+        }
         seconds = Double((phase == .work ? work : rest) * 60)
         end = autoStart ? date.addingTimeInterval(seconds) : nil
+        startedDay = (phase == .work && autoStart) ? date : nil
     }
 }
 
@@ -89,32 +103,47 @@ final class FocusEngine {
         }
     }
 
-    func configure(work: Int, rest: Int, habit: Habit? = nil) {
+    func configure(work: Int, rest: Int, habit: Habit? = nil, autoStart: Bool = false) {
+        let now = Date.now
+        let duration = Double(work * 60)
         session = FocusSession(
+            phase: .work,
             work: work,
             rest: rest,
-            seconds: Double(work * 60),
+            seconds: duration,
+            end: autoStart ? now.addingTimeInterval(duration) : nil,
             habitID: habit?.id,
-            habitTitle: habit?.title
+            habitTitle: habit?.title,
+            nextWork: nil,
+            startedDay: autoStart ? now : nil
         )
         persist()
     }
 
     func reset() {
+        if let pending = session.nextWork {
+            session.work = pending
+            session.nextWork = nil
+        }
         session.phase = .work
         session.seconds = Double(session.work * 60)
         session.end = nil
+        session.startedDay = nil
         persist()
     }
 
     func toggle() {
+        let now = Date.now
         if session.end != nil {
-            session.seconds = session.remaining()
+            session.seconds = session.remaining(at: now)
             session.end = nil
         } else {
             let duration = session.seconds > 0 ? session.seconds : Double(session.total)
             session.seconds = duration
-            session.end = Date.now.addingTimeInterval(duration)
+            session.end = now.addingTimeInterval(duration)
+            if session.phase == .work && session.startedDay == nil {
+                session.startedDay = now
+            }
         }
         persist()
     }
@@ -135,7 +164,10 @@ final class FocusEngine {
         if !session.inProgress {
             session.phase = .work
             session.work = habit.minutes
+            session.nextWork = nil
             session.seconds = Double(habit.minutes * 60)
+        } else {
+            session.nextWork = (habit.minutes == session.work) ? nil : habit.minutes
         }
         persist()
     }
@@ -146,9 +178,11 @@ final class FocusEngine {
         guard session.habitID != nil else { return }
         session.habitID = nil
         session.habitTitle = nil
+        session.nextWork = nil
         if !session.inProgress {
             session.phase = .work
             session.seconds = Double(session.work * 60)
+            session.startedDay = nil
         }
         persist()
     }
